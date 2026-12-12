@@ -1,26 +1,121 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quiet Type Studio</title>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Quiet Type Studio</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#090b10;color:#f4f6fb;font:14px system-ui;padding:14px}main{max-width:1050px;margin:auto}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.panel{background:#141a25;border:1px solid #2b3547;border-radius:14px;padding:14px}h1{font-size:21px}h1 span{color:#b8f47b}.preview{background:#050609;display:grid;place-items:center;padding:8px;border-radius:10px}canvas{max-width:100%;max-height:52vh}label{display:block;color:#aab5c5;font-size:12px;margin:10px 0 5px}input,textarea,select,button{width:100%;padding:10px;border-radius:8px;border:1px solid #303b4d;background:#0b1018;color:white;font:inherit}textarea{min-height:90px}button{margin-top:8px;cursor:pointer}button.primary{background:#b8f47b;color:#111;font-weight:800}.row{display:flex;gap:8px}.row>*{flex:1}.hint{font-size:12px;color:#aab5c5;line-height:1.5}@media(max-width:700px){.grid{grid-template-columns:1fr}}
-</style></head><body><main><h1>QUIET TYPE <span>STUDIO</span></h1><p class="hint">Mobile-friendly cinematic caption editor</p><div class="grid">
-<section class="panel"><h3>Preview</h3><div class="preview"><canvas id="cv" width="720" height="1280"></canvas></div><div class="row"><button id="play" class="primary">Preview</button><button id="stop">Stop</button></div><button id="export" class="primary">Export WebM</button><p class="hint" id="status">Add an image and script to start.</p></section>
-<section class="panel"><h3>Media & captions</h3><label>Background images</label><input id="imgs" type="file" accept="image/*" multiple><label>Voiceover</label><input id="audiofile" type="file" accept="audio/*"><audio id="audio" controls style="width:100%;margin-top:8px"></audio><label>Script (split phrases with punctuation/new lines)</label><textarea id="script" placeholder="Paste your narration here..."></textarea><button id="build" class="primary">Create captions</button><label>Current caption</label><textarea id="caption"></textarea><label>Scene duration (seconds)</label><input id="duration" type="number" min="1" max="30" value="5"><label>Caption animation</label><select id="anim"><option value="kinetic">Smooth word-by-word pop</option><option value="rise">Phrase rise + fade</option><option value="type">Typewriter</option><option value="static">Static</option></select><label>Camera movement</label><select id="motion"><option value="push">Slow push in</option><option value="pull">Slow pull out</option><option value="pan">Pan</option><option value="static">Static</option></select><button id="apply">Apply scene changes</button><div id="timeline" class="row"></div><p class="hint">This build animates typed captions. It does not automatically transcribe audio or guarantee exact speech synchronization. WebM export only; MP4 conversion is not included.</p></section></div></main>
+:root{--bg:#101114;--panel:#191b20;--line:#30333b;--muted:#a3a7b1;--white:#f5f6f8;--accent:#b8ff5a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:14px system-ui,Arial,sans-serif}
+header{padding:15px 16px;border-bottom:1px solid var(--line);font-weight:800;font-size:18px;letter-spacing:.3px}
+main{max-width:850px;margin:auto;padding:14px;display:grid;gap:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px}
+h3{margin:0 0 10px;font-size:14px}
+label{display:block;color:var(--muted);font-size:12px;margin:10px 0 5px}
+input,textarea,select,button{font:inherit}
+input[type=text],input[type=number],textarea,select{width:100%;background:#101216;border:1px solid var(--line);border-radius:9px;color:var(--white);padding:10px}
+textarea{min-height:76px;resize:vertical}
+button{border:1px solid var(--line);border-radius:9px;padding:10px 12px;background:#252831;color:var(--white);font-weight:650}
+button.primary{background:var(--accent);border-color:var(--accent);color:#101114}
+button.danger{color:#ff9b9b}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+#sceneList{display:flex;gap:7px;overflow:auto;padding:2px 0 8px}
+.sceneChip{min-width:75px;flex:0 0 auto}.sceneChip.active{border-color:var(--accent);color:var(--accent)}
+#stage{width:100%;max-width:360px;aspect-ratio:9/16;background:#08090b;margin:0 auto;border-radius:10px;overflow:hidden;position:relative;display:grid;place-items:center}
+#stage img{position:absolute;width:100%;height:100%;object-fit:cover}
+#caption{z-index:1;position:relative;width:90%;text-align:center;font-size:clamp(24px,7vw,39px);font-weight:900;line-height:1.12;white-space:pre-wrap;text-shadow:0 3px 12px #000; color:#fff}
+.word{display:inline-block;color:#fff;transition:transform .22s ease,color .22s ease,opacity .22s ease}
+.word.active{color:var(--accent);transform:scale(1.12)}
+small,.hint{color:var(--muted);font-size:12px}
+#status{color:var(--muted);font-size:12px}
+@media(min-width:720px){main{grid-template-columns:1fr 1fr}.preview{grid-column:2;grid-row:1 / span 3;align-self:start;position:sticky;top:12px}}
+</style>
+</head>
+<body>
+<header>QUIET TYPE STUDIO</header>
+<main>
+<section class="panel">
+<h3>Scenes</h3>
+<div id="sceneList"></div>
+<div class="row">
+<button class="primary" id="addScene">＋ Add Scene</button>
+<button id="duplicateScene">Duplicate</button>
+<button class="danger" id="deleteScene">Delete</button>
+</div>
+<p class="hint">Har scene ka apna text, image aur duration hoga.</p>
+</section>
+
+<section class="panel">
+<h3>Scene editor</h3>
+<label>Caption text</label>
+<textarea id="sceneText" placeholder="Type this scene's caption..."></textarea>
+<div class="row">
+<div><label>Duration (seconds)</label><input id="duration" type="number" min="1" max="30" step=".5" value="3"></div>
+<div><label>Text animation</label><select id="animation"><option value="word">Word-by-word pop</option><option value="phrase">Smooth phrase rise</option><option value="type">Typewriter</option><option value="static">Static</option></select></div>
+</div>
+<label>Scene image</label><input id="imageInput" type="file" accept="image/*">
+<div class="row">
+<button id="clearImage">Remove image</button>
+<button id="applyText">Update preview</button>
+</div>
+</section>
+
+<section class="panel">
+<h3>Audio (optional)</h3>
+<input id="audioInput" type="file" accept="audio/*">
+<audio id="audio" controls style="width:100%;margin-top:9px"></audio>
+<p class="hint">Audio playback preview only. Scene timing manually set karo; automatic speech sync abhi included nahi hai.</p>
+</section>
+
+<section class="panel preview">
+<h3>Preview</h3>
+<div id="stage"><img id="stageImage" hidden><div id="caption">Your caption appears here</div></div>
+<div class="row" style="margin-top:10px">
+<button class="primary" id="playPreview">▶ Play scenes</button>
+<button id="stopPreview">Stop</button>
+</div>
+<div id="status" style="margin-top:8px">Ready</div>
+</section>
+</main>
 <script>
-(()=>{const $=x=>document.getElementById(x),c=$('cv'),x=c.getContext('2d'),a=$('audio');let scenes=[],i=0,imgs=[],playing=false,raf=0,aurl='';
-const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)),sum=()=>scenes.reduce((n,s)=>n+s.d,0);
-function locate(t){let n=0;for(let j=0;j<scenes.length;j++){if(t<n+scenes[j].d)return{j,local:t-n};n+=scenes[j].d}return{j:Math.max(0,scenes.length-1),local:scenes.at(-1)?.d||0}}
-function draw(t=0){let w=c.width,h=c.height;x.fillStyle='#111722';x.fillRect(0,0,w,h);if(!scenes.length){x.fillStyle='#b8f47b';x.textAlign='center';x.font='bold 30px system-ui';x.fillText('QUIET TYPE STUDIO',w/2,h/2);return}let p=locate(t),s=scenes[p.j],im=s.img;if(im){let z=Math.max(w/im.width,h/im.height)*(s.motion==='push'?1+.1*p.local/s.d:s.motion==='pull'?1.1-.1*p.local/s.d:1),iw=im.width*z,ih=im.height*z,dx=s.motion==='pan'?-w*.06+ w*.12*p.local/s.d:0;x.drawImage(im,(w-iw)/2+dx,(h-ih)/2,iw,ih)}let g=x.createLinearGradient(0,h*.35,0,h);g.addColorStop(0,'transparent');g.addColorStop(1,'#000d');x.fillStyle=g;x.fillRect(0,0,w,h);
-let words=s.caption.trim().split(/\s+/),y=h*.58;x.textAlign='center';x.textBaseline='middle';x.font='900 '+w*.075+'px system-ui';x.shadowColor='#000';x.shadowBlur=18;
-if(s.anim==='kinetic'){let step=s.d/Math.max(1,words.length),shown=words.map((word,k)=>({word,q:clamp((p.local-k*step)/Math.min(.3,step*.8),0,1)})).filter(o=>o.q>0);let line=[],lines=[],width=0;shown.forEach(o=>{let ww=x.measureText(o.word+' ').width;if(width+ww>w*.84&&line.length){lines.push(line);line=[];width=0}line.push(o);width+=ww});if(line.length)lines.push(line);lines.forEach((ln,r)=>{let total=ln.reduce((n,o)=>n+x.measureText(o.word+' ').width,0),left=(w-total)/2;ln.forEach(o=>{let ww=x.measureText(o.word+' ').width,e=1-Math.pow(1-o.q,3);x.save();x.globalAlpha=o.q;x.translate(left+ww/2,y+(r-(lines.length-1)/2)*w*.09+(1-e)*18);x.scale(.84+.16*e,.84+.16*e);x.fillStyle=o.q>.25?'#b8f47b':'white';x.fillText(o.word,0,0);x.restore();left+=ww})})}else{let text=s.anim==='type'?s.caption.slice(0,Math.ceil(s.caption.length*clamp(p.local/.5,0,1))):s.caption;x.fillStyle='white';x.globalAlpha=s.anim==='rise'?clamp(p.local/.5,0,1):1;x.fillText(text,w/2,y,w*.85)}}
-function sync(){if(!scenes[i])return;$('caption').value=scenes[i].caption;$('duration').value=scenes[i].d;$('anim').value=scenes[i].anim;$('motion').value=scenes[i].motion}
-function timeline(){let box=$('timeline');box.innerHTML='';scenes.forEach((s,j)=>{let b=document.createElement('button');b.textContent='Scene '+(j+1);b.style.minWidth='75px';b.onclick=()=>{i=j;sync();draw(scenes.slice(0,j).reduce((n,q)=>n+q.d,0))};box.append(b)})}
-$('imgs').onchange=e=>{[...e.target.files].forEach(f=>{let im=new Image();im.onload=()=>{imgs.push(im);scenes.push({img:im,caption:'',d:5,anim:'kinetic',motion:'push'});i=scenes.length-1;sync();timeline();draw(0)};im.src=URL.createObjectURL(f)})};
-$('audiofile').onchange=e=>{if(aurl)URL.revokeObjectURL(aurl);aurl=URL.createObjectURL(e.target.files[0]);a.src=aurl};
-$('build').onclick=()=>{let phrases=$('script').value.split(/[.!?।\n]+/).map(s=>s.trim()).filter(Boolean);if(!phrases.length)return;if(!scenes.length)phrases.forEach(t=>scenes.push({img:null,caption:t,d:5,anim:'kinetic',motion:'push'}));else phrases.forEach((t,j)=>{if(scenes[j])scenes[j].caption=t;else scenes.push({img:null,caption:t,d:5,anim:'kinetic',motion:'push'})});i=0;sync();timeline();draw(0);$('status').textContent='Captions created. Adjust durations to match the voiceover.'};
-$('apply').onclick=()=>{if(!scenes[i])return;scenes[i].caption=$('caption').value;scenes[i].d=clamp(+$('duration').value||5,1,30);scenes[i].anim=$('anim').value;scenes[i].motion=$('motion').value;timeline();draw(scenes.slice(0,i).reduce((n,s)=>n+s.d,0))};
-$('play').onclick=()=>{if(!scenes.length)return;playing=true;let start=performance.now()-(a.currentTime||0)*1000;if(a.src)a.play().catch(()=>{});function tick(){if(!playing)return;let t=a.src?a.currentTime:(performance.now()-start)/1000;if(t>=sum()){playing=false;a.pause();t=sum()}i=locate(t).j;draw(t);raf=requestAnimationFrame(tick)}tick()};
-$('stop').onclick=()=>{playing=false;cancelAnimationFrame(raf);a.pause();a.currentTime=0;draw(0)};
-$('export').onclick=()=>{if(!scenes.length||!c.captureStream||!window.MediaRecorder){$('status').textContent='WebM export is not supported in this browser.';return}playing=false;a.pause();let stream=c.captureStream(30),mime=MediaRecorder.isTypeSupported('video/webm;codecs=vp9')?'video/webm;codecs=vp9':'video/webm',rec=new MediaRecorder(stream,{mimeType:mime}),parts=[];rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};rec.onstop=()=>{let u=URL.createObjectURL(new Blob(parts,{type:mime})),link=document.createElement('a');link.href=u;link.download='quiet-type-video.webm';link.click();setTimeout(()=>URL.revokeObjectURL(u),30000);stream.getTracks().forEach(t=>t.stop());$('status').textContent='Export finished.'};let start=performance.now();if(a.src){a.currentTime=0;a.play().catch(()=>{})}rec.start();$('status').textContent='Exporting in real time; keep this tab open.';function frame(){let t=a.src?a.currentTime:(performance.now()-start)/1000;draw(t);if(t>=sum()){a.pause();rec.stop();return}requestAnimationFrame(frame)}frame()};
-draw();
-})();
-</script></body></html>
+const $=id=>document.getElementById(id);
+let scenes=[{text:"Your first scene",duration:3,animation:"word",image:null}], current=0, timer=null, playing=false, wordTimer=null;
+function renderList(){
+ $('sceneList').innerHTML='';
+ scenes.forEach((s,i)=>{let b=document.createElement('button');b.className='sceneChip'+(i===current?' active':'');b.textContent='Scene '+(i+1);b.onclick=()=>selectScene(i);$('sceneList').appendChild(b)});
+}
+function selectScene(i){saveScene();current=i;loadScene();renderList();}
+function saveScene(){if(!scenes[current])return;scenes[current].text=$('sceneText').value;scenes[current].duration=Math.max(1,Number($('duration').value)||3);scenes[current].animation=$('animation').value;}
+function loadScene(){let s=scenes[current];$('sceneText').value=s.text;$('duration').value=s.duration;$('animation').value=s.animation;showImage(s.image);updatePreview();$('status').textContent='Editing Scene '+(current+1);}
+function showImage(src){$('stageImage').hidden=!src;if(src)$('stageImage').src=src;}
+function addScene(copy=false){saveScene();let s=copy?{...scenes[current]}:{text:'',duration:3,animation:'word',image:null};scenes.splice(current+1,0,s);current++;loadScene();renderList();$('sceneText').focus();}
+function deleteScene(){if(scenes.length===1){scenes[0]={text:'',duration:3,animation:'word',image:null};current=0;}else{scenes.splice(current,1);current=Math.max(0,current-1);}loadScene();renderList();}
+function updatePreview(){
+ const text=$('sceneText').value.trim();let anim=$('animation').value;
+ if(anim==='word'){let words=text.split(/\s+/).filter(Boolean);$('caption').innerHTML=words.map(w=>'<span class="word">'+escapeHtml(w)+'</span>').join(' '); }
+ else if(anim==='type'){$('caption').textContent=text;$('caption').style.opacity='1'}
+ else {$('caption').textContent=text;$('caption').style.opacity='1'}
+}
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function highlightWords(){let els=[...document.querySelectorAll('#caption .word')];let idx=0;clearInterval(wordTimer);if(!els.length)return;wordTimer=setInterval(()=>{els.forEach(e=>e.classList.remove('active'));els[idx%els.length].classList.add('active');idx++;},330);}
+$('addScene').onclick=()=>addScene(false);
+$('duplicateScene').onclick=()=>addScene(true);
+$('deleteScene').onclick=deleteScene;
+$('applyText').onclick=()=>{saveScene();updatePreview();};
+$('sceneText').addEventListener('input',()=>{scenes[current].text=$('sceneText').value;updatePreview();});
+$('duration').addEventListener('change',saveScene);
+$('animation').addEventListener('change',()=>{saveScene();updatePreview();});
+$('imageInput').onchange=e=>{let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{scenes[current].image=r.result;showImage(r.result)};r.readAsDataURL(f);};
+$('clearImage').onclick=()=>{scenes[current].image=null;showImage(null);$('imageInput').value='';};
+$('audioInput').onchange=e=>{let f=e.target.files[0];if(f)$('audio').src=URL.createObjectURL(f);};
+function stop(){playing=false;clearTimeout(timer);clearInterval(wordTimer);$('status').textContent='Stopped';}
+function playScene(){if(!playing)return;loadScene();let s=scenes[current];if(s.animation==='word')highlightWords();else if(s.animation==='type'){let full=s.text;let n=0;$('caption').textContent='';clearInterval(wordTimer);wordTimer=setInterval(()=>{$('caption').textContent=full.slice(0,++n);if(n>=full.length)clearInterval(wordTimer)},Math.max(18,800/Math.max(1,full.length)));}else if(s.animation==='phrase'){$('caption').animate([{opacity:0,transform:'translateY(18px)'},{opacity:1,transform:'translateY(0)'}],{duration:550,fill:'both'});}
+ $('status').textContent='Playing Scene '+(current+1)+' / '+scenes.length;
+ timer=setTimeout(()=>{if(!playing)return;current=(current+1)%scenes.length;renderList();playScene();},s.duration*1000);
+}
+$('playPreview').onclick=()=>{saveScene();stop();playing=true;playScene();};
+$('stopPreview').onclick=stop;
+renderList();loadScene();
+</script>
+</body>
+</html>
