@@ -15,14 +15,15 @@
     musicDuration: 0
   };
 
-  function createAudio() {
+  function createAudio(volume) {
     const audio = new Audio();
     audio.preload = "metadata";
+    audio.volume = volume;
     return audio;
   }
 
-  voiceAudio = createAudio();
-  musicAudio = createAudio();
+  voiceAudio = createAudio(state.voiceVolume);
+  musicAudio = createAudio(state.musicVolume);
 
   function loadTrack(file, type) {
     if (!file || !file.type.startsWith("audio/")) {
@@ -30,9 +31,16 @@
     }
 
     const isVoice = type === "voice";
-    const audio = isVoice ? voiceAudio : musicAudio;
 
+    if (!isVoice && type !== "music") {
+      throw new Error("Invalid audio track type.");
+    }
+
+    const audio = isVoice ? voiceAudio : musicAudio;
     const oldURL = isVoice ? voiceFileURL : musicFileURL;
+
+    audio.pause();
+    audio.currentTime = 0;
 
     if (oldURL) URL.revokeObjectURL(oldURL);
 
@@ -43,8 +51,10 @@
 
     if (isVoice) {
       voiceFileURL = url;
+      state.voiceDuration = 0;
     } else {
       musicFileURL = url;
+      state.musicDuration = 0;
     }
 
     return new Promise((resolve, reject) => {
@@ -62,9 +72,9 @@
         });
       };
 
-      audio.onerror = () => reject(
-        new Error("Could not load this audio file.")
-      );
+      audio.onerror = () => {
+        reject(new Error("Could not load this audio file."));
+      };
     });
   }
 
@@ -134,6 +144,15 @@
 
     voiceFileURL = null;
     musicFileURL = null;
+
+    voiceAudio.removeAttribute("src");
+    musicAudio.removeAttribute("src");
+
+    voiceAudio.load();
+    musicAudio.load();
+
+    state.voiceDuration = 0;
+    state.musicDuration = 0;
   }
 
   window.QuietTypeAudio = {
