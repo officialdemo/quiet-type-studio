@@ -2,8 +2,8 @@
 (() => {
   "use strict";
 
-  const $ = (selector) => document.querySelector(selector);
-  const $$ = (selector) => [...document.querySelectorAll(selector)];
+  const $ = selector => document.querySelector(selector);
+  const $$ = selector => [...document.querySelectorAll(selector)];
 
   const Scenes = window.QuietTypeScenes;
   const Timeline = window.QuietTypeTimeline;
@@ -135,7 +135,7 @@
       state.format = saved.format === "16:9" ? "16:9" : "9:16";
       state.projectTitle = saved.projectTitle || "Untitled project";
 
-      if (!state.scenes.some(s => s.id === state.selectedId)) {
+      if (!state.scenes.some(scene => scene.id === state.selectedId)) {
         state.selectedId = state.scenes[0].id;
       }
     } catch (error) {
@@ -147,8 +147,6 @@
     return Timeline.formatTime(seconds);
   }
 
-  // Uses manually supplied word timings when available.
-  // Estimated timings are only used as a fallback.
   function renderCaption(scene, elapsed = 0) {
     const settings = {
       ...(scene.captionSettings || {}),
@@ -695,20 +693,36 @@
   }
 
   if (el.export) {
-    el.export.addEventListener("click", () => {
+    el.export.addEventListener("click", async () => {
       if (typeof Exporter.exportVideo !== "function") {
-        alert("MP4 export engine will be connected in the export file update.");
+        alert("Video export engine is unavailable.");
         return;
       }
 
-      Exporter.exportVideo({
-        scenes: state.scenes,
-        format: state.format,
-        voiceFile,
-        musicFile
-      }).catch(error => {
+      const voiceVolume = el.voiceVolume
+        ? Number(el.voiceVolume.value) / 100
+        : 1;
+
+      const musicVolume = el.musicVolume
+        ? Number(el.musicVolume.value) / 100
+        : 0.25;
+
+      el.export.disabled = true;
+
+      try {
+        await Exporter.exportVideo({
+          scenes: state.scenes,
+          format: state.format,
+          voiceFile,
+          musicFile,
+          voiceVolume,
+          musicVolume
+        });
+      } catch (error) {
         alert("Export failed: " + error.message);
-      });
+      } finally {
+        el.export.disabled = false;
+      }
     });
   }
 
@@ -740,4 +754,3 @@
   restore();
   render();
 })();
-      
