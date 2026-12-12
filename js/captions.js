@@ -1,3 +1,4 @@
+
 (() => {
   "use strict";
 
@@ -34,16 +35,18 @@
     container.dataset.animation = settings.animation;
     container.dataset.position = settings.position;
 
-    container.style.fontSize = `${settings.fontSize}px`;
-    container.style.fontFamily = settings.fontFamily;
-    container.style.color = settings.color;
-    container.style.textAlign = settings.alignment;
-    container.style.columnGap = `${settings.wordSpacing}px`;
-    container.style.rowGap = `${settings.lineSpacing}em`;
-    container.style.display = "flex";
-    container.style.flexWrap = "wrap";
-    container.style.justifyContent = settings.alignment;
-    container.style.alignItems = "baseline";
+    Object.assign(container.style, {
+      fontSize: `${settings.fontSize}px`,
+      fontFamily: settings.fontFamily,
+      color: settings.color,
+      textAlign: settings.alignment,
+      columnGap: `${settings.wordSpacing}px`,
+      rowGap: `${settings.lineSpacing}em`,
+      display: "flex",
+      flexWrap: "wrap",
+      justifyContent: settings.alignment,
+      alignItems: "baseline"
+    });
 
     words.forEach((word, index) => {
       const span = document.createElement("span");
@@ -65,9 +68,7 @@
   ) {
     if (!container) return;
 
-    const words = container.querySelectorAll(".caption-word");
-
-    words.forEach((word, index) => {
+    container.querySelectorAll(".caption-word").forEach((word, index) => {
       const active = index === wordIndex;
 
       word.classList.toggle("is-highlighted", active);
@@ -84,6 +85,8 @@
     });
   }
 
+  // Fallback only: distributes words across a scene duration.
+  // These are estimates, not detected speech timestamps.
   function estimateWordTimings(text, duration) {
     const words = tokenize(text);
     if (!words.length) return [];
@@ -105,20 +108,139 @@
         index,
         word,
         start: cursor,
-        end: cursor + wordDuration
+        end: cursor + wordDuration,
+        source: "estimated"
       };
 
       cursor += wordDuration;
-
       return timing;
     });
   }
 
+  // Accepts real word timestamps from a transcription/alignment engine.
+  function normalizeWordTimings(items) {
+    if (!Array.isArray(items)) return [];
+
+    return items
+      .map((item, index) => ({
+        index,
+        word: String(item.word || item.text || "").trim(),
+        start: Number(item.start),
+        end: Number(item.end),
+        source: item.source || "provided"
+      }))
+      .filter(item =>
+        item.word &&
+        Number.isFinite(item.start) &&
+        Number.isFinite(item.end) &&
+        item.start >= 0 &&
+        item.end > item.start
+      )
+      .sort((a, b) => a.start - b.start)
+      .map((item, index) => ({ ...item, index }));
+  }
+
+  // Uses actual supplied timestamps; does not invent word timings.
   function getActiveWord(timings, time) {
+    if (!Array.isArray(timings) || !timings.length) return null;
+
     const position = Math.max(0, Number(time) || 0);
 
-    return timings.find(item =>
-      position >= item.start && position < item.end
+    let low = 0;
+    let high = timings.length - 1;
+
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      const item = timings[mid];
+
+      if (position < item.start) {
+        high = mid - 1;
+      } else if (position >= item.end) {
+        low = mid + 1;
+      } else {
+        return item;
+      }
+    }
+
+    return null;
+  }
+
+  function parseTimestamp(value) {
+    const match = String(value).trim().match(
+      /^(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{3})$/
+    );
+
+    if (!match) return NaN;
+
+    const hours = Number(match[1] || 0);
+    const minutes = Number(match[2]);
+    const seconds = Number(match[3]);
+    const milliseconds = Number(match[4]);
+
+    return hours * 3600 + minutes * 60 +
+      seconds + milliseconds / 1000;
+  }
+
+  // Parses SRT/VTT subtitle cues with their original cue timestamps.
+  function parseSubtitles(source) {
+    const input = String(source || "")
+      .replace(/\r/g, "")
+      .replace(/^WEBVTT[^\n]*\n/, "");
+
+    const blocks = input.split(/\n\s*\n/);
+    const cues = [];
+
+    for (const block of blocks) {
+      const lines = block
+        .split("\n")
+        .map(line => line.trim())
+        .filter(Boolean);
+
+      const timeIndex = lines.findIndex(line =>
+        line.includes("-->")
+      );
+
+      if (timeIndex === -1) continue;
+
+      const timeParts = lines[timeIndex].split("-->");
+      if (timeParts.length !== 2) continue;
+
+      const start = parseTimestamp(
+        timeParts[0].trim().split(/\s+/)[0]
+      );
+
+      const end = parseTimestamp(
+        timeParts[1].trim().split(/\s+/)[0]
+      );
+
+      const text = lines
+        .slice(timeIndex + 1)
+        .join(" ")
+        .replace(/<[^>]*>/g, "")
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .trim();
+
+      if (
+        Number.isFinite(start) &&
+        Number.isFinite(end) &&
+        end > start &&
+        text
+      ) {
+        cues.push({ start, end, text });
+      }
+    }
+
+    return cues.sort((a, b) => a.start - b.start);
+  }
+
+  // Keeps cue timing intact. Word-level timing still requires alignment.
+  function getActiveCue(cues, time) {
+    const position = Math.max(0, Number(time) || 0);
+
+    return (cues || []).find(cue =>
+      position >= cue.start && position < cue.end
     ) || null;
   }
 
@@ -132,7 +254,9 @@
     );
 
     const allowed = ["top", "center", "bottom"];
-    const safePosition = allowed.includes(position) ? position : "bottom";
+    const safePosition = allowed.includes(position)
+      ? position
+      : "bottom";
 
     container.classList.add(`caption-${safePosition}`);
   }
@@ -142,13 +266,15 @@
 
     const settings = { ...DEFAULTS, ...options };
 
-    container.style.fontFamily = settings.fontFamily;
-    container.style.fontSize = `${settings.fontSize}px`;
-    container.style.color = settings.color;
-    container.style.columnGap = `${settings.wordSpacing}px`;
-    container.style.rowGap = `${settings.lineSpacing}em`;
-    container.style.textAlign = settings.alignment;
-    container.style.justifyContent = settings.alignment;
+    Object.assign(container.style, {
+      fontFamily: settings.fontFamily,
+      fontSize: `${settings.fontSize}px`,
+      color: settings.color,
+      columnGap: `${settings.wordSpacing}px`,
+      rowGap: `${settings.lineSpacing}em`,
+      textAlign: settings.alignment,
+      justifyContent: settings.alignment
+    });
 
     applyPosition(container, settings.position);
   }
@@ -161,7 +287,11 @@
     highlightWord,
     resetHighlight,
     estimateWordTimings,
+    normalizeWordTimings,
     getActiveWord,
+    parseTimestamp,
+    parseSubtitles,
+    getActiveCue,
     applyPosition,
     updateStyle
   };
