@@ -124,8 +124,11 @@
         localStorage.getItem(STORAGE_KEY) || "null"
       );
 
-      if (!saved || !Array.isArray(saved.scenes) ||
-          !saved.scenes.length) return;
+      if (
+        !saved ||
+        !Array.isArray(saved.scenes) ||
+        !saved.scenes.length
+      ) return;
 
       state.scenes = saved.scenes;
       state.selectedId = saved.selectedId;
@@ -144,6 +147,8 @@
     return Timeline.formatTime(seconds);
   }
 
+  // Uses manually supplied word timings when available.
+  // Estimated timings are only used as a fallback.
   function renderCaption(scene, elapsed = 0) {
     const settings = {
       ...(scene.captionSettings || {}),
@@ -156,10 +161,15 @@
       settings
     );
 
-    const timings = Captions.estimateWordTimings(
-      scene.caption || "",
-      Number(scene.duration) || 3
-    );
+    const suppliedTimings =
+      scene.wordTimings || scene.captionTimings;
+
+    const timings = suppliedTimings
+      ? Captions.normalizeWordTimings(suppliedTimings)
+      : Captions.estimateWordTimings(
+          scene.caption || "",
+          Number(scene.duration) || 3
+        );
 
     const active = Captions.getActiveWord(timings, elapsed);
 
@@ -730,3 +740,4 @@
   restore();
   render();
 })();
+      
