@@ -26,16 +26,27 @@
   }
 
   function getAlignment(value) {
-    const allowed = ["left", "center", "right"];
-    return allowed.includes(value) ? value : "center";
+    return ["left", "center", "right"].includes(value)
+      ? value
+      : "center";
   }
 
   function getNumber(value, fallback, min, max) {
     const number = Number(value);
-
     if (!Number.isFinite(number)) return fallback;
-
     return Math.min(max, Math.max(min, number));
+  }
+
+  function getLayoutSettings(settings) {
+    const fontSize = getNumber(settings.fontSize, 42, 8, 160);
+    const lineSpacing = getNumber(settings.lineSpacing, 1.4, 0.8, 3);
+
+    return {
+      fontSize,
+      lineSpacing,
+      rowGap: Math.max(0, fontSize * (lineSpacing - 1)),
+      wordSpacing: getNumber(settings.wordSpacing, 12, 0, 60)
+    };
   }
 
   function createWordElements(container, text, options = {}) {
@@ -44,11 +55,8 @@
     const settings = { ...DEFAULTS, ...options };
     const cleanText = String(text || "");
     const words = tokenize(cleanText);
-
     const existingWords = container.querySelectorAll(".caption-word");
 
-    // Reuse existing elements during playback.
-    // This prevents the animation from restarting every frame.
     const sameText =
       container.dataset.captionText === cleanText &&
       existingWords.length === words.length;
@@ -58,11 +66,9 @@
 
       words.forEach((word, index) => {
         const span = document.createElement("span");
-
         span.className = "caption-word";
         span.textContent = word;
         span.dataset.wordIndex = String(index);
-
         container.append(span);
       });
 
@@ -73,9 +79,7 @@
     container.dataset.position = settings.position || "bottom";
 
     const alignment = getAlignment(settings.alignment);
-    const fontSize = getNumber(settings.fontSize, 42, 8, 160);
-    const wordSpacing = getNumber(settings.wordSpacing, 12, 0, 60);
-    const lineSpacing = getNumber(settings.lineSpacing, 1.4, 0.8, 3);
+    const layout = getLayoutSettings(settings);
 
     Object.assign(container.style, {
       display: "flex",
@@ -86,12 +90,12 @@
         alignment === "left" ? "flex-start" :
         alignment === "right" ? "flex-end" : "center",
       alignItems: "baseline",
-      columnGap: `${wordSpacing}px`,
-      rowGap: "0px",
+      columnGap: `${layout.wordSpacing}px`,
+      rowGap: `${layout.rowGap}px`,
       fontFamily: settings.fontFamily || DEFAULTS.fontFamily,
-      fontSize: `${fontSize}px`,
+      fontSize: `${layout.fontSize}px`,
       fontWeight: settings.fontWeight || 700,
-      lineHeight: String(lineSpacing),
+      lineHeight: "1",
       color: settings.color || DEFAULTS.color,
       textAlign: alignment,
       overflowWrap: "anywhere"
@@ -100,16 +104,10 @@
     applyPosition(container, settings.position);
   }
 
-  function highlightWord(
-    container,
-    wordIndex,
-    color = DEFAULTS.highlightColor
-  ) {
+  function highlightWord(container, wordIndex, color = DEFAULTS.highlightColor) {
     if (!container) return;
 
-    const words = container.querySelectorAll(".caption-word");
-
-    words.forEach((word, index) => {
+    container.querySelectorAll(".caption-word").forEach((word, index) => {
       const active = index === Number(wordIndex);
 
       if (word.classList.contains("is-highlighted") !== active) {
@@ -129,14 +127,11 @@
     });
   }
 
-  // Fallback only. These are estimated timings, not speech detection.
   function estimateWordTimings(text, duration) {
     const words = tokenize(text);
-
     if (!words.length) return [];
 
     const safeDuration = Math.max(0.1, Number(duration) || 3);
-
     const totalWeight = words.reduce(
       (sum, word) => sum + Math.max(1, word.length),
       0
@@ -157,7 +152,6 @@
       };
 
       cursor += wordDuration;
-
       return timing;
     });
   }
@@ -185,12 +179,9 @@
   }
 
   function getActiveWord(timings, time) {
-    if (!Array.isArray(timings) || !timings.length) {
-      return null;
-    }
+    if (!Array.isArray(timings) || !timings.length) return null;
 
     const position = Math.max(0, Number(time) || 0);
-
     let low = 0;
     let high = timings.length - 1;
 
@@ -244,23 +235,14 @@
         .map(line => line.trim())
         .filter(Boolean);
 
-      const timeIndex = lines.findIndex(line =>
-        line.includes("-->")
-      );
-
+      const timeIndex = lines.findIndex(line => line.includes("-->"));
       if (timeIndex === -1) continue;
 
       const timeParts = lines[timeIndex].split("-->");
-
       if (timeParts.length !== 2) continue;
 
-      const start = parseTimestamp(
-        timeParts[0].trim().split(/\s+/)[0]
-      );
-
-      const end = parseTimestamp(
-        timeParts[1].trim().split(/\s+/)[0]
-      );
+      const start = parseTimestamp(timeParts[0].trim().split(/\s+/)[0]);
+      const end = parseTimestamp(timeParts[1].trim().split(/\s+/)[0]);
 
       const text = lines
         .slice(timeIndex + 1)
@@ -301,9 +283,7 @@
       "caption-bottom"
     );
 
-    const allowed = ["top", "center", "bottom"];
-
-    const safePosition = allowed.includes(position)
+    const safePosition = ["top", "center", "bottom"].includes(position)
       ? position
       : "bottom";
 
@@ -314,20 +294,17 @@
     if (!container) return;
 
     const settings = { ...DEFAULTS, ...options };
-
     const alignment = getAlignment(settings.alignment);
-    const fontSize = getNumber(settings.fontSize, 42, 8, 160);
-    const wordSpacing = getNumber(settings.wordSpacing, 12, 0, 60);
-    const lineSpacing = getNumber(settings.lineSpacing, 1.4, 0.8, 3);
+    const layout = getLayoutSettings(settings);
 
     Object.assign(container.style, {
       fontFamily: settings.fontFamily || DEFAULTS.fontFamily,
-      fontSize: `${fontSize}px`,
+      fontSize: `${layout.fontSize}px`,
       fontWeight: settings.fontWeight || 700,
       color: settings.color || DEFAULTS.color,
-      columnGap: `${wordSpacing}px`,
-      rowGap: "0px",
-      lineHeight: String(lineSpacing),
+      columnGap: `${layout.wordSpacing}px`,
+      rowGap: `${layout.rowGap}px`,
+      lineHeight: "1",
       textAlign: alignment,
       justifyContent:
         alignment === "left" ? "flex-start" :
