@@ -52,6 +52,8 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* TOP BAR */
+
 .topbar {
   height: 64px;
   padding: 0 22px;
@@ -95,6 +97,8 @@ button:disabled {
   white-space: nowrap;
 }
 
+/* BUTTONS */
+
 .primary-button {
   background: var(--accent);
   color: #171321;
@@ -107,11 +111,15 @@ button:disabled {
   color: #171321;
 }
 
+/* EDITOR LAYOUT */
+
 .editor {
   min-height: calc(100vh - 64px);
   display: grid;
   grid-template-columns: 74px minmax(0, 1fr) 290px;
 }
+
+/* SIDEBAR */
 
 .sidebar {
   display: flex;
@@ -136,6 +144,8 @@ button:disabled {
   border-color: var(--accent);
   background: #292338;
 }
+
+/* WORKSPACE */
 
 .workspace {
   min-width: 0;
@@ -168,6 +178,8 @@ p {
   font-size: 11px;
 }
 
+/* FORMAT CONTROLS */
+
 .format-controls {
   display: flex;
   gap: 6px;
@@ -182,6 +194,8 @@ p {
   color: var(--accent);
   border-color: var(--accent);
 }
+
+/* PREVIEW AREA */
 
 .preview-area {
   min-height: 470px;
@@ -219,6 +233,8 @@ p {
   height: 426px;
 }
 
+/* PREVIEW IMAGE */
+
 .preview-image {
   position: absolute;
   inset: 0;
@@ -249,24 +265,45 @@ p {
   color: var(--accent);
 }
 
+/* CAPTION PREVIEW */
+
 .caption-preview {
   position: absolute;
   z-index: 2;
   left: 6%;
   right: 6%;
+  width: 88% !important;
+  min-height: 0;
   padding: 12px;
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: center;
+  justify-content: center;
+
   font-family: 'Poppins', sans-serif;
   font-size: 19px;
   font-weight: 700;
   line-height: 1.4;
-  color: white;
+
+  color: #ffffff;
   text-align: center;
-  text-shadow: 0 2px 8px #000;
+
+  text-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.9),
+    0 4px 12px rgba(0, 0, 0, 0.65);
+
+  overflow-wrap: anywhere;
+  pointer-events: none;
 }
+
+/* CAPTION POSITIONS */
 
 .caption-top {
   top: 8%;
   bottom: auto;
+  transform: none;
 }
 
 .caption-center {
@@ -278,16 +315,33 @@ p {
 .caption-bottom {
   top: auto;
   bottom: 9%;
+  transform: none;
 }
+
+/* CAPTION WORDS */
 
 .caption-word {
   display: inline-block;
-  transition: color 0.12s ease, transform 0.25s ease;
+  flex: 0 0 auto;
+  color: #ffffff;
+  transition: color 0.12s ease;
+  will-change: transform, opacity;
 }
 
 .caption-word.is-highlighted {
   color: var(--yellow) !important;
+}
+
+/* CAPTION ANIMATIONS */
+
+.caption-preview[data-animation="word-rise"]
+.caption-word.is-highlighted {
   animation: wordRise 0.3s ease both;
+}
+
+.caption-preview[data-animation="none"]
+.caption-word.is-highlighted {
+  animation: none;
 }
 
 @keyframes wordRise {
@@ -295,11 +349,14 @@ p {
     opacity: 0.3;
     transform: translateY(9px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
+
+/* IMAGE MOTION */
 
 .motion-slow-zoom {
   animation: slowZoom 8s ease-in-out infinite alternate;
@@ -318,24 +375,46 @@ p {
 }
 
 @keyframes slowZoom {
-  from { transform: scale(1); }
-  to { transform: scale(1.18); }
+  from {
+    transform: scale(1);
+  }
+
+  to {
+    transform: scale(1.18);
+  }
 }
 
 @keyframes zoomOut {
-  from { transform: scale(1.18); }
-  to { transform: scale(1); }
+  from {
+    transform: scale(1.18);
+  }
+
+  to {
+    transform: scale(1);
+  }
 }
 
 @keyframes panLeft {
-  from { transform: scale(1.15) translateX(3%); }
-  to { transform: scale(1.15) translateX(-3%); }
+  from {
+    transform: scale(1.15) translateX(3%);
+  }
+
+  to {
+    transform: scale(1.15) translateX(-3%);
+  }
 }
 
 @keyframes panRight {
-  from { transform: scale(1.15) translateX(-3%); }
-  to { transform: scale(1.15) translateX(3%); }
+  from {
+    transform: scale(1.15) translateX(-3%);
+  }
+
+  to {
+    transform: scale(1.15) translateX(3%);
+  }
 }
+
+/* PREVIEW CONTROLS */
 
 .preview-controls {
   justify-content: center;
@@ -346,6 +425,8 @@ p {
   color: var(--muted);
   font-size: 11px;
 }
+
+/* TIMELINE */
 
 .timeline-section {
   padding: 16px;
@@ -415,6 +496,8 @@ p {
   font-size: 10px;
 }
 
+/* INSPECTOR */
+
 .inspector {
   padding: 22px 16px;
   background: #15151b;
@@ -460,6 +543,8 @@ p {
   font-size: 10px;
 }
 
+/* TABLET */
+
 @media (max-width: 850px) {
   .editor {
     grid-template-columns: 60px minmax(0, 1fr);
@@ -479,6 +564,8 @@ p {
     min-height: 430px;
   }
 }
+
+/* MOBILE */
 
 @media (max-width: 480px) {
   .topbar {
@@ -538,5 +625,18 @@ p {
 
   .track-row {
     grid-template-columns: 48px minmax(0, 1fr);
+  }
+}
+
+/* REDUCED MOTION ACCESSIBILITY */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
