@@ -44,7 +44,9 @@
 
     font: $("#caption-font"),
     fontSize: $("#caption-size"),
+    fontWeight: $("#caption-weight"),
     wordSpacing: $("#word-spacing"),
+    lineSpacing: $("#line-spacing"),
     highlight: $("#caption-highlight"),
 
     duplicate: $("#duplicate-scene"),
@@ -147,11 +149,17 @@
     return Timeline.formatTime(seconds);
   }
 
-  function renderCaption(scene, elapsed = 0) {
-    const settings = {
+  function getCaptionSettings(scene) {
+    return {
       ...(scene.captionSettings || {}),
-      animation: scene.animation || "word-rise"
+      animation: scene.animation || "word-rise",
+      fontWeight: Number(scene.captionSettings?.fontWeight ?? 700),
+      lineSpacing: Number(scene.captionSettings?.lineSpacing ?? 1.4)
     };
+  }
+
+  function renderCaption(scene, elapsed = 0) {
+    const settings = getCaptionSettings(scene);
 
     Captions.createWordElements(
       el.previewCaption,
@@ -272,25 +280,30 @@
     renderImage(scene);
     renderCaption(scene);
 
+    const settings = getCaptionSettings(scene);
+
     if (el.font) {
-      el.font.value =
-        scene.captionSettings?.fontFamily ||
-        "'Poppins', sans-serif";
+      el.font.value = settings.fontFamily || "'Poppins', sans-serif";
     }
 
     if (el.fontSize) {
-      el.fontSize.value =
-        scene.captionSettings?.fontSize || 42;
+      el.fontSize.value = settings.fontSize || 42;
+    }
+
+    if (el.fontWeight) {
+      el.fontWeight.value = String(settings.fontWeight);
     }
 
     if (el.wordSpacing) {
-      el.wordSpacing.value =
-        scene.captionSettings?.wordSpacing ?? 12;
+      el.wordSpacing.value = settings.wordSpacing ?? 12;
+    }
+
+    if (el.lineSpacing) {
+      el.lineSpacing.value = settings.lineSpacing;
     }
 
     if (el.highlight) {
-      el.highlight.value =
-        scene.captionSettings?.highlightColor || "#ffd43b";
+      el.highlight.value = settings.highlightColor || "#ffd43b";
     }
 
     renderTracks();
@@ -584,6 +597,7 @@
 
   el.next.addEventListener("click", () => {
     const index = sceneIndex();
+
     if (index < state.scenes.length - 1) {
       selectScene(state.scenes[index + 1].id);
     }
@@ -643,13 +657,26 @@
 
   if (el.fontSize) {
     el.fontSize.addEventListener("change", event => {
-      updateCaptionSetting("fontSize", Number(event.target.value));
+      const value = Math.min(120, Math.max(12, Number(event.target.value) || 42));
+      updateCaptionSetting("fontSize", value);
+    });
+  }
+
+  if (el.fontWeight) {
+    el.fontWeight.addEventListener("change", event => {
+      updateCaptionSetting("fontWeight", Number(event.target.value));
     });
   }
 
   if (el.wordSpacing) {
-    el.wordSpacing.addEventListener("change", event => {
+    el.wordSpacing.addEventListener("input", event => {
       updateCaptionSetting("wordSpacing", Number(event.target.value));
+    });
+  }
+
+  if (el.lineSpacing) {
+    el.lineSpacing.addEventListener("input", event => {
+      updateCaptionSetting("lineSpacing", Number(event.target.value));
     });
   }
 
@@ -752,5 +779,15 @@
   }
 
   restore();
+
+  // Apply audio slider values to the audio engine on startup.
+  if (el.voiceVolume) {
+    Audio.setVoiceVolume(Number(el.voiceVolume.value) / 100);
+  }
+
+  if (el.musicVolume) {
+    Audio.setMusicVolume(Number(el.musicVolume.value) / 100);
+  }
+
   render();
 })();
