@@ -6,6 +6,7 @@
     animation: "word-rise",
     fontSize: 42,
     fontFamily: "'Poppins', sans-serif",
+    fontWeight: 700,
     color: "#ffffff",
     highlightColor: "#ffd43b",
     position: "bottom",
@@ -24,38 +25,76 @@
     return String(text || "").match(/\S+/g) || [];
   }
 
+  function getAlignment(value) {
+    const allowed = ["left", "center", "right"];
+    return allowed.includes(value) ? value : "center";
+  }
+
+  function getNumber(value, fallback, min, max) {
+    const number = Number(value);
+
+    if (!Number.isFinite(number)) return fallback;
+
+    return Math.min(max, Math.max(min, number));
+  }
+
   function createWordElements(container, text, options = {}) {
     if (!container) return;
 
     const settings = { ...DEFAULTS, ...options };
-    const words = tokenize(text);
+    const cleanText = String(text || "");
+    const words = tokenize(cleanText);
 
-    container.replaceChildren();
+    const existingWords = container.querySelectorAll(".caption-word");
 
-    container.dataset.animation = settings.animation;
-    container.dataset.position = settings.position;
+    // Reuse existing elements during playback.
+    // This prevents the animation from restarting every frame.
+    const sameText =
+      container.dataset.captionText === cleanText &&
+      existingWords.length === words.length;
+
+    if (!sameText) {
+      container.replaceChildren();
+
+      words.forEach((word, index) => {
+        const span = document.createElement("span");
+
+        span.className = "caption-word";
+        span.textContent = word;
+        span.dataset.wordIndex = String(index);
+
+        container.append(span);
+      });
+
+      container.dataset.captionText = cleanText;
+    }
+
+    container.dataset.animation = settings.animation || "word-rise";
+    container.dataset.position = settings.position || "bottom";
+
+    const alignment = getAlignment(settings.alignment);
+    const fontSize = getNumber(settings.fontSize, 42, 8, 160);
+    const wordSpacing = getNumber(settings.wordSpacing, 12, 0, 60);
+    const lineSpacing = getNumber(settings.lineSpacing, 1.4, 0.8, 3);
 
     Object.assign(container.style, {
-      fontSize: `${settings.fontSize}px`,
-      fontFamily: settings.fontFamily,
-      color: settings.color,
-      textAlign: settings.alignment,
-      columnGap: `${settings.wordSpacing}px`,
-      rowGap: `${settings.lineSpacing}em`,
       display: "flex",
       flexWrap: "wrap",
-      justifyContent: settings.alignment,
-      alignItems: "baseline"
-    });
-
-    words.forEach((word, index) => {
-      const span = document.createElement("span");
-
-      span.className = "caption-word";
-      span.textContent = word;
-      span.dataset.wordIndex = String(index);
-
-      container.append(span);
+      width: "100%",
+      boxSizing: "border-box",
+      justifyContent:
+        alignment === "left" ? "flex-start" :
+        alignment === "right" ? "flex-end" : "center",
+      alignItems: "baseline",
+      columnGap: `${wordSpacing}px`,
+      rowGap: "0px",
+      fontFamily: settings.fontFamily || DEFAULTS.fontFamily,
+      fontSize: `${fontSize}px`,
+      fontWeight: settings.fontWeight || 700,
+      lineHeight: String(lineSpacing),
+      color: settings.color || DEFAULTS.color,
+      textAlign: alignment,
+      overflowWrap: "anywhere"
     });
 
     applyPosition(container, settings.position);
@@ -68,10 +107,15 @@
   ) {
     if (!container) return;
 
-    container.querySelectorAll(".caption-word").forEach((word, index) => {
-      const active = index === wordIndex;
+    const words = container.querySelectorAll(".caption-word");
 
-      word.classList.toggle("is-highlighted", active);
+    words.forEach((word, index) => {
+      const active = index === Number(wordIndex);
+
+      if (word.classList.contains("is-highlighted") !== active) {
+        word.classList.toggle("is-highlighted", active);
+      }
+
       word.style.color = active ? color : "";
     });
   }
@@ -85,10 +129,10 @@
     });
   }
 
-  // Fallback only: distributes words across a scene duration.
-  // These are estimates, not detected speech timestamps.
+  // Fallback only. These are estimated timings, not speech detection.
   function estimateWordTimings(text, duration) {
     const words = tokenize(text);
+
     if (!words.length) return [];
 
     const safeDuration = Math.max(0.1, Number(duration) || 3);
@@ -113,11 +157,11 @@
       };
 
       cursor += wordDuration;
+
       return timing;
     });
   }
 
-  // Accepts real word timestamps from a transcription/alignment engine.
   function normalizeWordTimings(items) {
     if (!Array.isArray(items)) return [];
 
@@ -140,9 +184,10 @@
       .map((item, index) => ({ ...item, index }));
   }
 
-  // Uses actual supplied timestamps; does not invent word timings.
   function getActiveWord(timings, time) {
-    if (!Array.isArray(timings) || !timings.length) return null;
+    if (!Array.isArray(timings) || !timings.length) {
+      return null;
+    }
 
     const position = Math.max(0, Number(time) || 0);
 
@@ -177,11 +222,14 @@
     const seconds = Number(match[3]);
     const milliseconds = Number(match[4]);
 
-    return hours * 3600 + minutes * 60 +
-      seconds + milliseconds / 1000;
+    return (
+      hours * 3600 +
+      minutes * 60 +
+      seconds +
+      milliseconds / 1000
+    );
   }
 
-  // Parses SRT/VTT subtitle cues with their original cue timestamps.
   function parseSubtitles(source) {
     const input = String(source || "")
       .replace(/\r/g, "")
@@ -203,6 +251,7 @@
       if (timeIndex === -1) continue;
 
       const timeParts = lines[timeIndex].split("-->");
+
       if (timeParts.length !== 2) continue;
 
       const start = parseTimestamp(
@@ -235,7 +284,6 @@
     return cues.sort((a, b) => a.start - b.start);
   }
 
-  // Keeps cue timing intact. Word-level timing still requires alignment.
   function getActiveCue(cues, time) {
     const position = Math.max(0, Number(time) || 0);
 
@@ -254,6 +302,7 @@
     );
 
     const allowed = ["top", "center", "bottom"];
+
     const safePosition = allowed.includes(position)
       ? position
       : "bottom";
@@ -266,14 +315,23 @@
 
     const settings = { ...DEFAULTS, ...options };
 
+    const alignment = getAlignment(settings.alignment);
+    const fontSize = getNumber(settings.fontSize, 42, 8, 160);
+    const wordSpacing = getNumber(settings.wordSpacing, 12, 0, 60);
+    const lineSpacing = getNumber(settings.lineSpacing, 1.4, 0.8, 3);
+
     Object.assign(container.style, {
-      fontFamily: settings.fontFamily,
-      fontSize: `${settings.fontSize}px`,
-      color: settings.color,
-      columnGap: `${settings.wordSpacing}px`,
-      rowGap: `${settings.lineSpacing}em`,
-      textAlign: settings.alignment,
-      justifyContent: settings.alignment
+      fontFamily: settings.fontFamily || DEFAULTS.fontFamily,
+      fontSize: `${fontSize}px`,
+      fontWeight: settings.fontWeight || 700,
+      color: settings.color || DEFAULTS.color,
+      columnGap: `${wordSpacing}px`,
+      rowGap: "0px",
+      lineHeight: String(lineSpacing),
+      textAlign: alignment,
+      justifyContent:
+        alignment === "left" ? "flex-start" :
+        alignment === "right" ? "flex-end" : "center"
     });
 
     applyPosition(container, settings.position);
