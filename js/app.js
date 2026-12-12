@@ -264,7 +264,7 @@
 
     el.previewFormat.textContent = state.format;
 
-    $$("[data-format]").forEach(button => {
+    $$("#[data-format]".slice(1)).forEach(button => {
       button.classList.toggle(
         "is-selected",
         button.dataset.format === state.format
@@ -669,13 +669,13 @@
   }
 
   if (el.wordSpacing) {
-    el.wordSpacing.addEventListener("input", event => {
+    el.wordSpacing.addEventListener("change", event => {
       updateCaptionSetting("wordSpacing", Number(event.target.value));
     });
   }
 
   if (el.lineSpacing) {
-    el.lineSpacing.addEventListener("input", event => {
+    el.lineSpacing.addEventListener("change", event => {
       updateCaptionSetting("lineSpacing", Number(event.target.value));
     });
   }
@@ -780,7 +780,6 @@
 
   restore();
 
-  // Apply audio slider values to the audio engine on startup.
   if (el.voiceVolume) {
     Audio.setVoiceVolume(Number(el.voiceVolume.value) / 100);
   }
