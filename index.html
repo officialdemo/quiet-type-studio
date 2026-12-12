@@ -1,160 +1,174 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Quiet Type Studio</title>
-<style>
-:root{--bg:#101114;--panel:#191b20;--line:#30333b;--muted:#a3a7b1;--white:#f5f6f8;--accent:#ffd928}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:14px system-ui,Arial,sans-serif}
-header{padding:15px 16px;border-bottom:1px solid var(--line);font-weight:800;font-size:18px}
-main{max-width:920px;margin:auto;padding:14px;display:grid;gap:13px}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px}
-h3{margin:0 0 10px;font-size:14px}label{display:block;color:var(--muted);font-size:12px;margin:10px 0 5px}
-input,textarea,select,button{font:inherit}input[type=number],textarea,select{width:100%;background:#101216;border:1px solid var(--line);border-radius:9px;color:var(--white);padding:10px}
-textarea{min-height:85px;resize:vertical}button{border:1px solid var(--line);border-radius:9px;padding:10px 12px;background:#252831;color:var(--white);font-weight:650}
-button.primary{background:var(--accent);border-color:var(--accent);color:#101114}button.danger{color:#ff9b9b}
-.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1;min-width:0}
-#sceneList{display:flex;gap:7px;overflow:auto;padding:2px 0 8px}
-.sceneChip{min-width:78px;flex:0 0 auto}.sceneChip.active{border-color:var(--accent);color:var(--accent)}
-#stage{width:100%;max-width:380px;aspect-ratio:9/16;background:#08090b;margin:0 auto;border-radius:10px;overflow:hidden;position:relative;display:grid;place-items:center}
-#stageImage{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#caption{z-index:1;position:relative;width:90%;text-align:center;font-size:clamp(24px,7vw,40px);font-weight:900;line-height:1.12;white-space:pre-wrap;text-shadow:0 3px 12px #000;color:#fff;overflow-wrap:anywhere}
-.word{display:inline-block;color:#fff;opacity:0;transform:translateY(20px);transition:opacity .38s ease,transform .48s cubic-bezier(.2,.75,.25,1),color .2s ease}
-.word.visible{opacity:1;transform:translateY(0)}
-.word.active{color:var(--accent);transform:translateY(-2px) scale(1.045)}
-.hint,#status{color:var(--muted);font-size:12px}.previewButtons{margin-top:10px}
-@media(min-width:760px){main{grid-template-columns:1fr 1fr}.preview{grid-column:2;grid-row:1 / span 4;align-self:start;position:sticky;top:12px}}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101114">
+  <meta name="description" content="Quiet Type Studio — a free, mobile-first video editing workspace.">
+  <title>Quiet Type Studio</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/app.js" defer></script>
 </head>
 <body>
-<header>QUIET TYPE STUDIO</header>
-<main>
-<section class="panel">
-<h3>Scenes</h3><div id="sceneList"></div>
-<div class="row"><button class="primary" id="addScene">＋ Add Scene</button><button id="duplicateScene">Duplicate</button><button class="danger" id="deleteScene">Delete</button></div>
-<p class="hint">Har scene ki apni settings save hoti hain.</p>
-</section>
-<section class="panel">
-<h3>Scene editor</h3>
-<label>Caption text</label><textarea id="sceneText" placeholder="Type this scene's caption..."></textarea>
-<div class="row">
-<div><label>Duration (seconds)</label><input id="duration" type="number" min="1" max="60" step=".5"></div>
-<div><label>Text animation</label><select id="animation">
-<option value="word">Word-by-word smooth rise</option><option value="phrase">Whole phrase rise</option><option value="type">Typewriter</option><option value="static">Static</option>
-</select></div></div>
-<label>Scene image</label><input id="imageInput" type="file" accept="image/*">
-<div class="row"><button id="removeImage">Remove image</button><button id="refreshPreview">Refresh preview</button></div>
-</section>
-<section class="panel">
-<h3>Audio (optional)</h3><input id="audioInput" type="file" accept="audio/*">
-<audio id="audio" controls style="width:100%;margin-top:9px"></audio>
-<p class="hint">Audio can be played for reference. Scene timing is manual; automatic speech-to-text sync is not included.</p>
-</section>
-<section class="panel preview">
-<h3>Preview</h3><div id="stage"><img id="stageImage" hidden><div id="caption">Your caption appears here</div></div>
-<div class="row previewButtons"><button class="primary" id="playAll">▶ Play all scenes</button><button id="playCurrent">Play current</button><button id="stop">Stop</button></div>
-<div id="status" style="margin-top:8px">Ready</div>
-</section>
-</main>
-<script>
-'use strict';
-const $=id=>document.getElementById(id);
-const makeScene=()=>({text:'',duration:3,animation:'word',image:''});
-let scenes=[{...makeScene(),text:'Your first scene'}],active=0,runToken=0,playTimer=null,wordTimer=null,audioUrl=null;
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Quiet Type Studio home">
+        <span class="brand-mark">Q</span>
+        <span>QUIET TYPE <small>STUDIO</small></span>
+      </a>
+      <div class="project-name">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="project-title">Untitled project</span>
+      </div>
+      <div class="top-actions">
+        <button class="button button-quiet" id="undo-button" type="button" disabled>Undo</button>
+        <button class="button button-primary" id="export-button" type="button">Export</button>
+      </div>
+    </header>
 
-function cleanDuration(v){const n=Number(v);return Number.isFinite(n)?Math.min(60,Math.max(1,n)):3}
-function saveEditor(){
- const s=scenes[active];if(!s)return;
- s.text=$('sceneText').value;
- s.duration=cleanDuration($('duration').value);
- s.animation=$('animation').value;
-}
-function renderSceneButtons(){
- $('sceneList').replaceChildren();
- scenes.forEach((s,i)=>{
-  const b=document.createElement('button');b.className='sceneChip'+(i===active?' active':'');
-  b.textContent='Scene '+(i+1);b.type='button';b.onclick=()=>switchScene(i);
-  $('sceneList').appendChild(b);
- });
-}
-function switchScene(i){
- stopPlayback(false);saveEditor();active=i;loadEditor();renderSceneButtons();showStaticPreview();
-}
-function loadEditor(){
- const s=scenes[active];$('sceneText').value=s.text;$('duration').value=s.duration;$('animation').value=s.animation;
- $('imageInput').value='';setStageImage(s.image);$('status').textContent='Editing Scene '+(active+1);
-}
-function setStageImage(src){
- const img=$('stageImage');if(src){img.src=src;img.hidden=false;}else{img.removeAttribute('src');img.hidden=true;}
-}
-function escapeHtml(v){return v.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function showStaticPreview(){
- const s=scenes[active];setStageImage(s.image);
- const words=s.text.trim().split(/\s+/).filter(Boolean);
- if(s.animation==='word')$('caption').innerHTML=words.map(w=>'<span class="word visible">'+escapeHtml(w)+'</span>').join(' ');
- else $('caption').textContent=s.text||'Your caption appears here';
-}
-function addScene(duplicate){
- stopPlayback(false);saveEditor();const src=scenes[active];
- const fresh=duplicate?{...src}:makeScene();
- scenes.splice(active+1,0,fresh);active++;loadEditor();renderSceneButtons();showStaticPreview();
- $('sceneText').focus();
-}
-function deleteScene(){
- stopPlayback(false);
- if(scenes.length===1){scenes[0]=makeScene();active=0;}
- else{scenes.splice(active,1);active=Math.min(active,scenes.length-1);}
- loadEditor();renderSceneButtons();showStaticPreview();
-}
-function clearTimers(){if(playTimer!==null)clearTimeout(playTimer);if(wordTimer!==null)clearInterval(wordTimer);playTimer=null;wordTimer=null;}
-function stopPlayback(update=true){runToken++;clearTimers();if(update)$('status').textContent='Stopped';}
-function wait(ms,token){return new Promise(resolve=>{playTimer=setTimeout(()=>resolve(token===runToken),ms);});}
-async function animateScene(index,token){
- const s=scenes[index];setStageImage(s.image);$('status').textContent='Preview: Scene '+(index+1)+' / '+scenes.length;
- const caption=$('caption'),text=s.text||'',words=text.trim().split(/\s+/).filter(Boolean);
- caption.style.opacity='1';caption.style.transform='none';
- if(s.animation==='word'){
-  caption.innerHTML=words.map(w=>'<span class="word">'+escapeHtml(w)+'</span>').join(' ');
-  const els=[...caption.querySelectorAll('.word')];
-  for(let i=0;i<els.length;i++){
-   if(token!==runToken)return false;
-   if(i>0)els[i-1].classList.remove('active');
-   els[i].classList.add('visible','active');
-   const ok=await wait(410,token);if(!ok)return false;
-  }
-  if(els.length)els[els.length-1].classList.remove('active');
- }else if(s.animation==='phrase'){
-  caption.textContent=text;caption.animate([{opacity:0,transform:'translateY(22px)'},{opacity:1,transform:'translateY(0)'}],{duration:650,easing:'cubic-bezier(.2,.75,.25,1)',fill:'both'});
- }else if(s.animation==='type'){
-  caption.textContent='';for(let i=0;i<text.length;i++){if(token!==runToken)return false;caption.textContent=text.slice(0,i+1);const ok=await wait(Math.max(18,650/Math.max(1,text.length)),token);if(!ok)return false;}
- }else{caption.textContent=text;}
- const elapsed= s.animation==='word'?Math.min(words.length*410, s.duration*1000):s.animation==='type'?Math.min(text.length* Math.max(18,650/Math.max(1,text.length)),s.duration*1000):650;
- const remaining=Math.max(0,s.duration*1000-elapsed);
- return await wait(remaining,token);
-}
-async function playSequence(indices){
- stopPlayback(false);const token=runToken; // token after invalidating any previous run
- for(const idx of indices){const ok=await animateScene(idx,token);if(!ok)return;}
- if(token===runToken)$('status').textContent='Preview finished';
-}
-$('addScene').onclick=()=>addScene(false);$('duplicateScene').onclick=()=>addScene(true);$('deleteScene').onclick=deleteScene;
-$('sceneText').addEventListener('input',()=>{saveEditor();showStaticPreview();});
-$('duration').addEventListener('input',saveEditor);
-$('animation').addEventListener('change',()=>{saveEditor();showStaticPreview();});
-$('refreshPreview').onclick=()=>{saveEditor();showStaticPreview();$('status').textContent='Preview updated';};
-$('imageInput').addEventListener('change',e=>{
- const file=e.target.files&&e.target.files[0];if(!file)return;
- const reader=new FileReader();reader.onload=()=>{scenes[active].image=String(reader.result);setStageImage(scenes[active].image);};reader.readAsDataURL(file);
-});
-$('removeImage').onclick=()=>{scenes[active].image='';$('imageInput').value='';setStageImage('');};
-$('audioInput').addEventListener('change',e=>{
- const file=e.target.files&&e.target.files[0];if(!file)return;
- if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=URL.createObjectURL(file);$('audio').src=audioUrl;
-});
-$('playAll').onclick=()=>{saveEditor();playSequence(scenes.map((_,i)=>i));};
-$('playCurrent').onclick=()=>{saveEditor();playSequence([active]);};
-$('stop').onclick=()=>stopPlayback(true);
-renderSceneButtons();loadEditor();showStaticPreview();
-</script>
-</body></html>
+    <main class="workspace">
+      <aside class="sidebar" aria-label="Editor tools">
+        <div class="sidebar-heading">WORKSPACE</div>
+        <button class="tool-button is-active" type="button" data-panel="scenes">
+          <span class="tool-icon">▤</span><span>Scenes</span>
+        </button>
+        <button class="tool-button" type="button" data-panel="captions">
+          <span class="tool-icon">T</span><span>Captions</span>
+        </button>
+        <button class="tool-button" type="button" data-panel="audio">
+          <span class="tool-icon">♫</span><span>Audio</span>
+        </button>
+        <button class="tool-button" type="button" data-panel="visuals">
+          <span class="tool-icon">▧</span><span>Visuals</span>
+        </button>
+        <div class="sidebar-note">
+          <span class="note-label">PROJECT FORMAT</span>
+          <div class="format-switch" role="group" aria-label="Project aspect ratio">
+            <button type="button" class="format-option is-selected" data-format="9:16">9:16</button>
+            <button type="button" class="format-option" data-format="16:9">16:9</button>
+          </div>
+        </div>
+      </aside>
+
+      <section class="editor-main" aria-label="Video editor">
+        <section class="preview-section">
+          <div class="section-bar">
+            <div>
+              <span class="eyebrow">CANVAS</span>
+              <h1>Preview</h1>
+            </div>
+            <div class="preview-meta">
+              <span id="preview-format">9:16</span>
+              <span class="meta-separator">•</span>
+              <span id="preview-time">00:00 / 00:00</span>
+            </div>
+          </div>
+
+          <div class="preview-stage">
+            <div class="preview-frame portrait" id="preview-frame">
+              <div class="preview-image-placeholder" id="preview-image">
+                <span class="placeholder-symbol">✳</span>
+                <span>Scene visual preview</span>
+              </div>
+              <div class="caption-preview" id="caption-preview" aria-live="polite">
+                Your captions will appear here
+              </div>
+              <div class="preview-watermark">QUIET TYPE STUDIO</div>
+            </div>
+          </div>
+
+          <div class="playback-controls">
+            <button class="icon-button" id="previous-scene" type="button" aria-label="Previous scene">|◀</button>
+            <button class="play-button" id="play-button" type="button" aria-label="Play preview">▶</button>
+            <button class="icon-button" id="next-scene" type="button" aria-label="Next scene">▶|</button>
+            <span class="playback-hint">Preview controls</span>
+          </div>
+        </section>
+
+        <section class="timeline-section" aria-label="Timeline">
+          <div class="section-bar timeline-heading">
+            <div>
+              <span class="eyebrow">ARRANGEMENT</span>
+              <h2>Timeline</h2>
+            </div>
+            <button class="button button-small" id="add-scene-button" type="button">＋ Add scene</button>
+          </div>
+          <div class="timeline-ruler" aria-hidden="true">
+            <span>00:00</span><span>00:05</span><span>00:10</span><span>00:15</span><span>00:20</span>
+          </div>
+          <div class="timeline-tracks">
+            <div class="track-label">VISUALS</div>
+            <div class="track-content" id="visual-track">
+              <div class="empty-track">Your scenes will appear here</div>
+            </div>
+            <div class="track-label">VOICEOVER</div>
+            <div class="track-content audio-track" id="voice-track">
+              <div class="empty-track">Add a voiceover to begin</div>
+            </div>
+            <div class="track-label">MUSIC</div>
+            <div class="track-content audio-track" id="music-track">
+              <div class="empty-track">Background music track</div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <aside class="properties-panel" aria-label="Scene properties">
+        <div class="section-bar properties-heading">
+          <div>
+            <span class="eyebrow">INSPECTOR</span>
+            <h2>Scene settings</h2>
+          </div>
+        </div>
+
+        <div class="property-group">
+          <label for="scene-caption">Scene caption</label>
+          <textarea id="scene-caption" rows="4" placeholder="Write the words for this scene..."></textarea>
+        </div>
+
+        <div class="property-row">
+          <div class="property-group">
+            <label for="scene-duration">Duration (sec)</label>
+            <input id="scene-duration" type="number" min="0.5" max="60" step="0.1" value="3">
+          </div>
+          <div class="property-group">
+            <label for="caption-animation">Caption motion</label>
+            <select id="caption-animation">
+              <option value="word-rise">Word rise</option>
+              <option value="phrase-rise">Phrase rise</option>
+              <option value="typewriter">Typewriter</option>
+              <option value="static">Static</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="property-group">
+          <label for="scene-image">Scene image</label>
+          <input id="scene-image" type="file" accept="image/*">
+          <p class="field-help">Choose an image for this scene. Image movement controls will be added in the visual settings.</p>
+        </div>
+
+        <div class="property-group">
+          <label for="image-motion">Image movement</label>
+          <select id="image-motion">
+            <option value="none">No movement</option>
+            <option value="slow-zoom">Slow zoom</option>
+            <option value="pan-left">Pan left</option>
+            <option value="pan-right">Pan right</option>
+            <option value="pan-up">Pan up</option>
+            <option value="pan-down">Pan down</option>
+          </select>
+        </div>
+
+        <div class="property-divider"></div>
+        <p class="inspector-footnote">Scene changes use hard cuts. No transition is applied between scenes.</p>
+      </aside>
+    </main>
+
+    <footer class="app-footer">
+      <span>QUIET TYPE STUDIO</span>
+      <span>Local editing workspace</span>
+    </footer>
+  </div>
+</body>
+</html>
