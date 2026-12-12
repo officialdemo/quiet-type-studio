@@ -5,7 +5,13 @@
   const $ = (selector) => document.querySelector(selector);
   const $$ = (selector) => [...document.querySelectorAll(selector)];
 
-  const STORAGE_KEY = "quiet-type-studio-project-v1";
+  const Scenes = window.QuietTypeScenes;
+  const Timeline = window.QuietTypeTimeline;
+  const Captions = window.QuietTypeCaptions;
+  const Audio = window.QuietTypeAudio;
+  const Exporter = window.QuietTypeExport;
+
+  const STORAGE_KEY = "quiet-type-studio-project-v2";
 
   const el = {
     title: $("#project-title"),
@@ -27,33 +33,61 @@
     musicTrack: $("#music-track"),
     play: $("#play-button"),
     previous: $("#previous-scene"),
-    next: $("#next-scene")
+    next: $("#next-scene"),
+
+    voiceFile: $("#voice-file"),
+    musicFile: $("#music-file"),
+    voiceVolume: $("#voice-volume"),
+    musicVolume: $("#music-volume"),
+    voiceName: $("#voice-name"),
+    musicName: $("#music-name"),
+
+    font: $("#caption-font"),
+    fontSize: $("#caption-size"),
+    wordSpacing: $("#word-spacing"),
+    highlight: $("#caption-highlight"),
+
+    duplicate: $("#duplicate-scene"),
+    rename: $("#rename-scene"),
+    remove: $("#delete-scene"),
+    moveUp: $("#move-scene-up"),
+    moveDown: $("#move-scene-down"),
+
+    importProject: $("#import-project"),
+    exportSrt: $("#export-srt")
   };
 
-  const createScene = (number) => ({
-    id: `scene-${Date.now()}-${number}`,
-    name: `Scene ${number}`,
-    caption: "",
-    duration: 3,
-    animation: "word-rise",
-    motion: "none",
-    imageData: ""
-  });
-
   const state = {
-    scenes: [createScene(1)],
+    scenes: [Scenes.createScene()],
     selectedId: null,
     format: "9:16",
-    playing: false,
-    playTimer: null,
     history: [],
-    projectTitle: "Untitled project"
+    projectTitle: "Untitled project",
+    playing: false,
+    animationFrame: null,
+    playbackStart: 0,
+    playbackOffset: 0
   };
 
   state.selectedId = state.scenes[0].id;
 
+  let voiceFile = null;
+  let musicFile = null;
+
   function currentScene() {
-    return state.scenes.find(s => s.id === state.selectedId) || state.scenes[0];
+    return state.scenes.find(
+      scene => scene.id === state.selectedId
+    ) || state.scenes[0];
+  }
+
+  function sceneIndex() {
+    return state.scenes.findIndex(
+      scene => scene.id === state.selectedId
+    );
+  }
+
+  function totalDuration() {
+    return Scenes.getTotalDuration(state.scenes);
   }
 
   function saveHistory() {
@@ -64,7 +98,10 @@
       projectTitle: state.projectTitle
     }));
 
-    if (state.history.length > 30) state.history.shift();
+    if (state.history.length > 40) {
+      state.history.shift();
+    }
+
     el.undo.disabled = state.history.length === 0;
   }
 
@@ -77,45 +114,64 @@
         projectTitle: state.projectTitle
       }));
     } catch (error) {
-      console.warn("Local save failed:", error);
+      console.warn("Autosave unavailable:", error);
     }
   }
 
   function restore() {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+      const saved = JSON.parse(
+        localStorage.getItem(STORAGE_KEY) || "null"
+      );
 
-      if (!saved || !Array.isArray(saved.scenes) || !saved.scenes.length) return;
+      if (!saved || !Array.isArray(saved.scenes) ||
+          !saved.scenes.length) return;
 
       state.scenes = saved.scenes;
-      state.selectedId = saved.selectedId || saved.scenes[0].id;
+      state.selectedId = saved.selectedId;
       state.format = saved.format === "16:9" ? "16:9" : "9:16";
       state.projectTitle = saved.projectTitle || "Untitled project";
+
+      if (!state.scenes.some(s => s.id === state.selectedId)) {
+        state.selectedId = state.scenes[0].id;
+      }
     } catch (error) {
-      console.warn("Restore failed:", error);
+      console.warn("Project restore failed:", error);
     }
   }
 
-  function totalDuration() {
-    return state.scenes.reduce(
-      (sum, scene) => sum + (Number(scene.duration) || 0),
-      0
+  function formatTime(seconds) {
+    return Timeline.formatTime(seconds);
+  }
+
+  function renderCaption(scene, elapsed = 0) {
+    const settings = {
+      ...(scene.captionSettings || {}),
+      animation: scene.animation || "word-rise"
+    };
+
+    Captions.createWordElements(
+      el.previewCaption,
+      scene.caption || "",
+      settings
     );
-  }
 
-  function timeLabel(seconds) {
-    const value = Math.max(0, Number(seconds) || 0);
-    const minutes = Math.floor(value / 60);
-    const secs = Math.floor(value % 60);
+    const timings = Captions.estimateWordTimings(
+      scene.caption || "",
+      Number(scene.duration) || 3
+    );
 
-    return `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  }
+    const active = Captions.getActiveWord(timings, elapsed);
 
-  function renderCaption(scene) {
-    el.previewCaption.textContent =
-      scene.caption.trim() || "Your captions will appear here";
-
-    el.previewCaption.dataset.animation = scene.animation;
+    if (active) {
+      Captions.highlightWord(
+        el.previewCaption,
+        active.index,
+        settings.highlightColor || "#ffd43b"
+      );
+    } else {
+      Captions.resetHighlight(el.previewCaption);
+    }
   }
 
   function renderImage(scene) {
@@ -126,58 +182,65 @@
 
       image.src = scene.imageData;
       image.alt = "Scene visual";
-      image.className = `scene-preview-image motion-${scene.motion}`;
+      image.className =
+        "scene-preview-image motion-" + (scene.motion || "none");
 
       el.previewImage.append(image);
       el.previewImage.classList.add("has-image");
-    } else {
-      el.previewImage.classList.remove("has-image");
+      return;
+    }
 
-      const symbol = document.createElement("span");
-      symbol.className = "placeholder-symbol";
-      symbol.textContent = "✳";
+    el.previewImage.classList.remove("has-image");
 
-      const label = document.createElement("span");
-      label.textContent = "Scene visual preview";
+    const symbol = document.createElement("span");
+    symbol.className = "placeholder-symbol";
+    symbol.textContent = "✳";
 
-      el.previewImage.append(symbol, label);
+    const label = document.createElement("span");
+    label.textContent = "Scene visual preview";
+
+    el.previewImage.append(symbol, label);
+  }
+
+  function renderTracks() {
+    Timeline.renderTrack(
+      el.visualTrack,
+      state.scenes,
+      state.selectedId,
+      selectScene
+    );
+
+    if (el.voiceTrack) {
+      el.voiceTrack.replaceChildren();
+
+      const item = document.createElement("div");
+      item.className = voiceFile ? "audio-clip" : "empty-track";
+      item.textContent = voiceFile
+        ? voiceFile.name
+        : "Add a voiceover to begin";
+
+      el.voiceTrack.append(item);
+    }
+
+    if (el.musicTrack) {
+      el.musicTrack.replaceChildren();
+
+      const item = document.createElement("div");
+      item.className = musicFile ? "audio-clip" : "empty-track";
+      item.textContent = musicFile
+        ? musicFile.name
+        : "Background music track";
+
+      el.musicTrack.append(item);
     }
   }
 
-  function renderTimeline() {
-    el.visualTrack.replaceChildren();
+  function render() {
+    const scene = currentScene();
+    if (!scene) return;
 
-    if (!state.scenes.length) {
-      const empty = document.createElement("div");
-      empty.className = "empty-track";
-      empty.textContent = "Add a scene to begin";
-      el.visualTrack.append(empty);
-    } else {
-      state.scenes.forEach((scene, index) => {
-        const clip = document.createElement("button");
+    el.title.textContent = state.projectTitle;
 
-        clip.type = "button";
-        clip.className = "scene-clip";
-        clip.textContent = `${index + 1}. ${scene.name}`;
-        clip.title = `${scene.name} · ${scene.duration} sec`;
-
-        if (scene.id === state.selectedId) {
-          clip.classList.add("is-selected");
-        }
-
-        clip.addEventListener("click", () => selectScene(scene.id));
-        el.visualTrack.append(clip);
-      });
-    }
-
-    el.voiceTrack.innerHTML =
-      '<div class="empty-track">Add a voiceover to begin</div>';
-
-    el.musicTrack.innerHTML =
-      '<div class="empty-track">Background music track</div>';
-  }
-
-  function renderFormat() {
     const landscape = state.format === "16:9";
 
     el.frame.classList.toggle("landscape", landscape);
@@ -191,43 +254,48 @@
         button.dataset.format === state.format
       );
     });
-  }
 
-  function renderInspector() {
-    const scene = currentScene();
-    if (!scene) return;
-
-    el.caption.value = scene.caption;
-    el.duration.value = scene.duration;
-    el.animation.value = scene.animation;
-    el.motion.value = scene.motion;
+    el.caption.value = scene.caption || "";
+    el.duration.value = scene.duration || 3;
+    el.animation.value = scene.animation || "word-rise";
+    el.motion.value = scene.motion || "none";
     el.image.value = "";
 
-    renderCaption(scene);
     renderImage(scene);
-  }
+    renderCaption(scene);
 
-  function render() {
-    const scene = currentScene();
+    if (el.font) {
+      el.font.value =
+        scene.captionSettings?.fontFamily ||
+        "'Poppins', sans-serif";
+    }
 
-    if (!scene) return;
+    if (el.fontSize) {
+      el.fontSize.value =
+        scene.captionSettings?.fontSize || 42;
+    }
 
-    el.title.textContent = state.projectTitle;
+    if (el.wordSpacing) {
+      el.wordSpacing.value =
+        scene.captionSettings?.wordSpacing ?? 12;
+    }
 
-    renderFormat();
-    renderInspector();
-    renderTimeline();
+    if (el.highlight) {
+      el.highlight.value =
+        scene.captionSettings?.highlightColor || "#ffd43b";
+    }
 
-    const index = state.scenes.findIndex(
-      item => item.id === state.selectedId
+    renderTracks();
+
+    const start = Scenes.getSceneStartTime(
+      state.scenes,
+      scene.id
     );
 
-    const elapsed = state.scenes
-      .slice(0, Math.max(0, index))
-      .reduce((sum, item) => sum + Number(item.duration || 0), 0);
-
     el.previewTime.textContent =
-      `${timeLabel(elapsed)} / ${timeLabel(totalDuration())}`;
+      formatTime(start) + " / " + formatTime(totalDuration());
+
+    el.undo.disabled = state.history.length === 0;
 
     persist();
   }
@@ -241,7 +309,8 @@
   function addScene() {
     saveHistory();
 
-    const scene = createScene(state.scenes.length + 1);
+    const scene = Scenes.createScene();
+    scene.name = "Scene " + (state.scenes.length + 1);
 
     state.scenes.push(scene);
     state.selectedId = scene.id;
@@ -249,105 +318,209 @@
     render();
   }
 
-  function updateScene(key, value) {
-    const scene = currentScene();
-    if (!scene) return;
-
+  function duplicateScene() {
     saveHistory();
-    scene[key] = value;
+
+    const copy = Scenes.duplicateScene(currentScene());
+
+    state.scenes.splice(sceneIndex() + 1, 0, copy);
+    state.selectedId = copy.id;
 
     render();
   }
 
-  function undo() {
-    const snapshot = state.history.pop();
-    if (!snapshot) return;
+  function renameScene() {
+    const scene = currentScene();
+    const name = prompt("Scene name:", scene.name || "Scene");
 
-    const previous = JSON.parse(snapshot);
+    if (name === null) return;
 
-    state.scenes = previous.scenes;
-    state.selectedId = previous.selectedId;
-    state.format = previous.format;
-    state.projectTitle = previous.projectTitle;
+    saveHistory();
+    Scenes.renameScene(scene, name);
+    render();
+  }
 
-    el.undo.disabled = state.history.length === 0;
+  function deleteScene() {
+    if (state.scenes.length <= 1) {
+      alert("At least one scene is required.");
+      return;
+    }
+
+    if (!confirm("Delete this scene?")) return;
+
+    saveHistory();
+
+    const oldIndex = sceneIndex();
+
+    state.scenes = Scenes.removeScene(
+      state.scenes,
+      state.selectedId
+    );
+
+    state.selectedId =
+      state.scenes[Math.min(oldIndex, state.scenes.length - 1)].id;
 
     render();
   }
 
   function moveScene(direction) {
-    const index = state.scenes.findIndex(
-      scene => scene.id === state.selectedId
+    const moved = Scenes.moveScene(
+      state.scenes,
+      state.selectedId,
+      direction
     );
 
-    const nextIndex = index + direction;
+    if (moved === state.scenes) return;
 
-    if (nextIndex < 0 || nextIndex >= state.scenes.length) return;
+    saveHistory();
+    state.scenes = moved;
+    render();
+  }
 
-    selectScene(state.scenes[nextIndex].id);
+  function updateScene(key, value) {
+    saveHistory();
+    currentScene()[key] = value;
+    render();
+  }
+
+  function updateCaptionSetting(key, value) {
+    saveHistory();
+
+    const scene = currentScene();
+
+    scene.captionSettings = {
+      ...(scene.captionSettings || {}),
+      [key]: value
+    };
+
+    renderCaption(scene);
+    persist();
+  }
+
+  function undo() {
+    const previous = state.history.pop();
+    if (!previous) return;
+
+    const saved = JSON.parse(previous);
+
+    state.scenes = saved.scenes;
+    state.selectedId = saved.selectedId;
+    state.format = saved.format;
+    state.projectTitle = saved.projectTitle;
+
+    render();
   }
 
   function stopPlayback() {
     state.playing = false;
 
-    if (state.playTimer) {
-      clearTimeout(state.playTimer);
-      state.playTimer = null;
+    if (state.animationFrame) {
+      cancelAnimationFrame(state.animationFrame);
+      state.animationFrame = null;
     }
 
+    Audio.pauseVoice();
+    Audio.pauseMusic();
+
     el.play.textContent = "▶";
-    el.play.setAttribute("aria-label", "Play preview");
   }
 
-  function playScene() {
+  function playPlayback() {
     if (state.playing) {
       stopPlayback();
       return;
     }
 
     state.playing = true;
-    el.play.textContent = "Ⅱ";
 
-    function advance() {
-      if (!state.playing) return;
+    state.playbackOffset = Scenes.getSceneStartTime(
+      state.scenes,
+      state.selectedId
+    );
 
-      const index = state.scenes.findIndex(
-        scene => scene.id === state.selectedId
-      );
+    state.playbackStart = performance.now();
 
-      if (index >= state.scenes.length - 1) {
-        stopPlayback();
-        return;
-      }
-
-      state.selectedId = state.scenes[index + 1].id;
-      render();
-
-      state.playing = true;
-      el.play.textContent = "Ⅱ";
-
-      state.playTimer = setTimeout(
-        advance,
-        Math.max(500, Number(currentScene().duration) * 1000)
-      );
+    if (voiceFile) {
+      Audio.seekVoice(state.playbackOffset);
+      Audio.playVoice().catch(() => {});
     }
 
-    state.playTimer = setTimeout(
-      advance,
-      Math.max(500, Number(currentScene().duration) * 1000)
+    if (musicFile) {
+      Audio.seekMusic(state.playbackOffset);
+      Audio.playMusic().catch(() => {});
+    }
+
+    el.play.textContent = "Ⅱ";
+
+    playbackTick();
+  }
+
+  function playbackTick() {
+    if (!state.playing) return;
+
+    const elapsed =
+      state.playbackOffset +
+      (performance.now() - state.playbackStart) / 1000;
+
+    if (elapsed >= totalDuration()) {
+      stopPlayback();
+      return;
+    }
+
+    const item = Timeline.findSceneAtTime(
+      state.scenes,
+      elapsed
     );
+
+    if (item && item.id !== state.selectedId) {
+      state.selectedId = item.id;
+
+      const scene = currentScene();
+
+      renderImage(scene);
+      renderCaption(scene, elapsed - item.start);
+      renderTracks();
+    } else {
+      const scene = currentScene();
+
+      const start = Scenes.getSceneStartTime(
+        state.scenes,
+        scene.id
+      );
+
+      renderCaption(scene, elapsed - start);
+    }
+
+    el.previewTime.textContent =
+      formatTime(elapsed) + " / " + formatTime(totalDuration());
+
+    state.animationFrame = requestAnimationFrame(playbackTick);
+  }
+
+  function loadAudio(file, type) {
+    if (!file) return;
+
+    Audio.loadTrack(file, type)
+      .then(metadata => {
+        if (type === "voice") {
+          voiceFile = file;
+          if (el.voiceName) el.voiceName.textContent = metadata.name;
+        } else {
+          musicFile = file;
+          if (el.musicName) el.musicName.textContent = metadata.name;
+        }
+
+        renderTracks();
+      })
+      .catch(error => alert(error.message));
   }
 
   el.add.addEventListener("click", addScene);
   el.undo.addEventListener("click", undo);
 
   el.caption.addEventListener("input", event => {
-    const scene = currentScene();
-    if (!scene) return;
-
-    scene.caption = event.target.value;
-
-    renderCaption(scene);
+    currentScene().caption = event.target.value;
+    renderCaption(currentScene());
     persist();
   });
 
@@ -373,8 +546,7 @@
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      alert("Please choose an image file.");
-      event.target.value = "";
+      alert("Choose a valid image.");
       return;
     }
 
@@ -384,9 +556,7 @@
       updateScene("imageData", String(reader.result));
     };
 
-    reader.onerror = () => {
-      alert("Could not read this image.");
-    };
+    reader.onerror = () => alert("Could not read this image.");
 
     reader.readAsDataURL(file);
   });
@@ -399,6 +569,88 @@
     });
   });
 
+  el.previous.addEventListener("click", () => {
+    const index = sceneIndex();
+    if (index > 0) selectScene(state.scenes[index - 1].id);
+  });
+
+  el.next.addEventListener("click", () => {
+    const index = sceneIndex();
+    if (index < state.scenes.length - 1) {
+      selectScene(state.scenes[index + 1].id);
+    }
+  });
+
+  el.play.addEventListener("click", playPlayback);
+
+  if (el.duplicate) {
+    el.duplicate.addEventListener("click", duplicateScene);
+  }
+
+  if (el.rename) {
+    el.rename.addEventListener("click", renameScene);
+  }
+
+  if (el.remove) {
+    el.remove.addEventListener("click", deleteScene);
+  }
+
+  if (el.moveUp) {
+    el.moveUp.addEventListener("click", () => moveScene(-1));
+  }
+
+  if (el.moveDown) {
+    el.moveDown.addEventListener("click", () => moveScene(1));
+  }
+
+  if (el.voiceFile) {
+    el.voiceFile.addEventListener("change", event => {
+      loadAudio(event.target.files[0], "voice");
+    });
+  }
+
+  if (el.musicFile) {
+    el.musicFile.addEventListener("change", event => {
+      loadAudio(event.target.files[0], "music");
+    });
+  }
+
+  if (el.voiceVolume) {
+    el.voiceVolume.addEventListener("input", event => {
+      Audio.setVoiceVolume(Number(event.target.value) / 100);
+    });
+  }
+
+  if (el.musicVolume) {
+    el.musicVolume.addEventListener("input", event => {
+      Audio.setMusicVolume(Number(event.target.value) / 100);
+    });
+  }
+
+  if (el.font) {
+    el.font.addEventListener("change", event => {
+      updateCaptionSetting("fontFamily", event.target.value);
+    });
+  }
+
+  if (el.fontSize) {
+    el.fontSize.addEventListener("change", event => {
+      updateCaptionSetting("fontSize", Number(event.target.value));
+    });
+  }
+
+  if (el.wordSpacing) {
+    el.wordSpacing.addEventListener("change", event => {
+      updateCaptionSetting("wordSpacing", Number(event.target.value));
+    });
+  }
+
+  if (el.highlight) {
+    el.highlight.addEventListener("change", event => {
+      updateCaptionSetting("highlightColor", event.target.value);
+    });
+  }
+
   $$("[data-panel]").forEach(button => {
     button.addEventListener("click", () => {
       $$("[data-panel]").forEach(item => {
@@ -407,25 +659,74 @@
 
       const panel = button.dataset.panel;
 
-      if (panel === "captions") el.caption.focus();
-      if (panel === "visuals") el.image.focus();
-      if (panel === "scenes") el.add.focus();
+      const target =
+        panel === "audio" ? el.voiceFile :
+        panel === "visuals" ? el.image :
+        panel === "captions" ? el.font :
+        el.add;
 
-      if (panel === "audio") {
-        alert("Audio controls will be added in the audio module.");
+      if (target) {
+        target.scrollIntoView({
+          behavior: "smooth",
+          block: "center"
+        });
       }
     });
   });
 
-  el.previous.addEventListener("click", () => moveScene(-1));
-  el.next.addEventListener("click", () => moveScene(1));
-  el.play.addEventListener("click", playScene);
+  if (el.exportSrt) {
+    el.exportSrt.addEventListener("click", () => {
+      try {
+        Exporter.exportSRT(state.scenes);
+      } catch (error) {
+        alert(error.message);
+      }
+    });
+  }
 
-  el.export.addEventListener("click", () => {
-    alert("Video export is not available yet.");
-  });
+  if (el.export) {
+    el.export.addEventListener("click", () => {
+      if (typeof Exporter.exportVideo !== "function") {
+        alert("MP4 export engine will be connected in the export file update.");
+        return;
+      }
+
+      Exporter.exportVideo({
+        scenes: state.scenes,
+        format: state.format,
+        voiceFile,
+        musicFile
+      }).catch(error => {
+        alert("Export failed: " + error.message);
+      });
+    });
+  }
+
+  if (el.importProject) {
+    el.importProject.addEventListener("change", async event => {
+      try {
+        const project = await Exporter.importProject(
+          event.target.files[0]
+        );
+
+        saveHistory();
+
+        state.scenes = project.scenes;
+        state.selectedId =
+          project.selectedId || project.scenes[0].id;
+        state.format = project.format || "9:16";
+        state.projectTitle =
+          project.projectTitle || "Imported project";
+
+        render();
+      } catch (error) {
+        alert(error.message);
+      }
+
+      event.target.value = "";
+    });
+  }
 
   restore();
   render();
 })();
-    
