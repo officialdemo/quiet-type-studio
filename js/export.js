@@ -2,19 +2,20 @@
 (() => {
   "use strict";
 
-  function formatSRTTime(seconds) {
-    const milliseconds = Math.round(seconds * 1000);
-    const hours = Math.floor(milliseconds / 3600000);
-    const minutes = Math.floor((milliseconds % 3600000) / 60000);
-    const secs = Math.floor((milliseconds % 60000) / 1000);
-    const ms = milliseconds % 1000;
+  const Captions = window.QuietTypeCaptions;
 
-    return (
-      `${String(hours).padStart(2, "0")}:` +
-      `${String(minutes).padStart(2, "0")}:` +
-      `${String(secs).padStart(2, "0")},` +
-      `${String(ms).padStart(3, "0")}`
-    );
+  function formatSRTTime(seconds) {
+    const ms = Math.max(0, Math.round(seconds * 1000));
+    const hours = Math.floor(ms / 3600000);
+    const minutes = Math.floor((ms % 3600000) / 60000);
+    const secs = Math.floor((ms % 60000) / 1000);
+    const milli = ms % 1000;
+
+    return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")},${String(milli).padStart(3, "0")}`;
+  }
+
+  function durationOf(scene) {
+    return Math.max(0.1, Number(scene.duration) || 3);
   }
 
   function createSRT(scenes) {
@@ -23,14 +24,28 @@
     let cursor = 0;
 
     scenes.forEach(scene => {
-      const duration = Math.max(0.1, Number(scene.duration) || 3);
+      const duration = durationOf(scene);
       const caption = String(scene.caption || "").trim();
 
       if (caption) {
-        output +=
-          `${index++}\n` +
-          `${formatSRTTime(cursor)} --> ${formatSRTTime(cursor + duration)}\n` +
-          `${caption}\n\n`;
+        const timings = getWordTimings(scene);
+
+        if (timings.length) {
+          timings.forEach(timing => {
+            const words = caption.match(/\S+/g) || [];
+            const word = words[timing.index];
+
+            if (!word) return;
+
+            output += `${index++}\n`;
+            output += `${formatSRTTime(cursor + timing.start)} --> ${formatSRTTime(cursor + timing.end)}\n`;
+            output += `${word}\n\n`;
+          });
+        } else {
+          output += `${index++}\n`;
+          output += `${formatSRTTime(cursor)} --> ${formatSRTTime(cursor + duration)}\n`;
+          output += `${caption}\n\n`;
+        }
       }
 
       cursor += duration;
@@ -54,10 +69,7 @@
   }
 
   function downloadFile(content, filename, mimeType) {
-    downloadBlob(
-      new Blob([content], { type: mimeType }),
-      filename
-    );
+    downloadBlob(new Blob([content], { type: mimeType }), filename);
   }
 
   function exportSRT(scenes, filename = "captions.srt") {
@@ -91,7 +103,7 @@
         try {
           const project = JSON.parse(reader.result);
 
-          if (!project || !Array.isArray(project.scenes)) {
+          if (!project || !Array.isArray(project.scenes) || !project.scenes.length) {
             throw new Error("Invalid project file.");
           }
 
@@ -101,27 +113,20 @@
         }
       };
 
-      reader.onerror = () => {
-        reject(new Error("Could not read project file."));
-      };
-
+      reader.onerror = () => reject(new Error("Could not read project file."));
       reader.readAsText(file);
     });
   }
 
   function getDuration(scenes) {
-    return scenes.reduce(
-      (total, scene) =>
-        total + Math.max(0.1, Number(scene.duration) || 3),
-      0
-    );
+    return scenes.reduce((total, scene) => total + durationOf(scene), 0);
   }
 
   function getSceneAtTime(scenes, time) {
     let cursor = 0;
 
     for (const scene of scenes) {
-      const duration = Math.max(0.1, Number(scene.duration) || 3);
+      const duration = durationOf(scene);
 
       if (time < cursor + duration) {
         return {
@@ -138,20 +143,36 @@
 
     return {
       scene: last,
-      start: cursor - Math.max(0.1, Number(last.duration) || 3),
-      elapsed: 0
+      start: cursor - durationOf(last),
+      elapsed: durationOf(last)
     };
   }
 
+  function getWordTimings(scene) {
+    const supplied = Array.isArray(scene.wordTimings)
+      ? scene.wordTimings
+      : Array.isArray(scene.captionTimings)
+        ? scene.captionTimings
+        : null;
+
+    if (supplied && supplied.length) {
+      return Captions.normalizeWordTimings(supplied);
+    }
+
+    return Captions.estimateWordTimings(
+      scene.caption || "",
+      durationOf(scene)
+    );
+  }
+
   function loadImage(source) {
-    return new Promise((resolve, reject) => {
+    return new Promise(resolve => {
       if (!source) {
         resolve(null);
         return;
       }
 
       const image = new Image();
-
       image.onload = () => resolve(image);
       image.onerror = () => resolve(null);
       image.src = source;
@@ -165,39 +186,17 @@
       return;
     }
 
-    const ratio = Math.max(
-      width / image.width,
-      height / image.height
-    ) * scale;
-
+    const ratio = Math.max(width / image.width, height / image.height) * scale;
     const drawWidth = image.width * ratio;
     const drawHeight = image.height * ratio;
 
-    const x = (width - drawWidth) / 2 + offsetX;
-    const y = (height - drawHeight) / 2;
-
-    ctx.drawImage(image, x, y, drawWidth, drawHeight);
-  }
-
-  function getWordTimings(scene) {
-    const words = String(scene.caption || "").match(/\S+/g) || [];
-
-    const supplied = Array.isArray(scene.wordTimings)
-      ? scene.wordTimings
-      : Array.isArray(scene.captionTimings)
-        ? scene.captionTimings
-        : null;
-
-    if (supplied && supplied.length) {
-      return window.QuietTypeCaptions
-        .normalizeWordTimings(supplied);
-    }
-
-    return window.QuietTypeCaptions
-      .estimateWordTimings(
-        scene.caption || "",
-        Number(scene.duration) || 3
-      );
+    ctx.drawImage(
+      image,
+      (width - drawWidth) / 2 + offsetX,
+      (height - drawHeight) / 2,
+      drawWidth,
+      drawHeight
+    );
   }
 
   function drawCaption(ctx, scene, elapsed, width, height, timings) {
@@ -207,52 +206,47 @@
     const settings = {
       fontSize: 42,
       fontFamily: "'Poppins', sans-serif",
+      fontWeight: 700,
       color: "#ffffff",
       highlightColor: "#ffd43b",
       position: "bottom",
       alignment: "center",
       wordSpacing: 12,
+      lineSpacing: 1.4,
       ...(scene.captionSettings || {})
     };
 
-    const fontSize = Math.max(
-      12,
-      Math.min(120, Number(settings.fontSize) || 42)
-    );
-
+    const fontSize = Math.max(12, Math.min(120, Number(settings.fontSize) || 42));
     const fontFamily = settings.fontFamily || "Arial";
-    const wordSpacing = Number(settings.wordSpacing) || 0;
+    const fontWeight = settings.fontWeight || 700;
+    const spacing = Math.max(0, Number(settings.wordSpacing) || 0);
+    const lineHeight = fontSize * Math.max(0.8, Math.min(3, Number(settings.lineSpacing) || 1.4));
     const maxWidth = width * 0.88;
-    const lineHeight = fontSize * 1.4;
+    const animation = scene.animation || "word-rise";
 
-    ctx.font = `700 ${fontSize}px ${fontFamily}`;
+    ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-
-    const measured = words.map((word, index) => {
-      const active = window.QuietTypeCaptions.getActiveWord(
-        timings,
-        elapsed
-      );
-
-      const highlighted = active && active.index === index;
-
-      return {
-        word,
-        width: ctx.measureText(word).width,
-        color: highlighted
-          ? settings.highlightColor
-          : settings.color
-      };
-    });
 
     const lines = [];
     let line = [];
     let lineWidth = 0;
 
-    measured.forEach(item => {
+    words.forEach((word, index) => {
+      const timing = timings.find(item => item.index === index);
+      const start = timing ? timing.start : 0;
+      const end = timing ? timing.end : Infinity;
+
+      const item = {
+        word,
+        index,
+        start,
+        end,
+        width: ctx.measureText(word).width
+      };
+
       const nextWidth = line.length
-        ? lineWidth + wordSpacing + item.width
+        ? lineWidth + spacing + item.width
         : item.width;
 
       if (nextWidth > maxWidth && line.length) {
@@ -262,53 +256,64 @@
       }
 
       line.push(item);
-      lineWidth += item.width + (line.length > 1 ? wordSpacing : 0);
+      lineWidth += item.width + (line.length > 1 ? spacing : 0);
     });
 
     if (line.length) lines.push(line);
 
     const totalHeight = lines.length * lineHeight;
 
-    let y;
-
-    if (settings.position === "top") {
-      y = height * 0.12;
-    } else if (settings.position === "center") {
-      y = (height - totalHeight) / 2 + lineHeight / 2;
-    } else {
-      y = height * 0.88 - totalHeight + lineHeight / 2;
-    }
+    let y = settings.position === "top"
+      ? height * 0.12
+      : settings.position === "center"
+        ? (height - totalHeight) / 2 + lineHeight / 2
+        : height * 0.88 - totalHeight + lineHeight / 2;
 
     lines.forEach((currentLine, lineIndex) => {
       const currentWidth = currentLine.reduce(
         (sum, item) => sum + item.width,
         0
-      ) + wordSpacing * (currentLine.length - 1);
+      ) + spacing * (currentLine.length - 1);
 
-      let x;
-
-      if (settings.alignment === "left") {
-        x = width * 0.06;
-      } else if (settings.alignment === "right") {
-        x = width * 0.94 - currentWidth;
-      } else {
-        x = (width - currentWidth) / 2;
-      }
+      let x = settings.alignment === "left"
+        ? width * 0.06
+        : settings.alignment === "right"
+          ? width * 0.94 - currentWidth
+          : (width - currentWidth) / 2;
 
       const baseline = y + lineIndex * lineHeight;
 
       currentLine.forEach(item => {
+        const visible = animation === "static" || elapsed >= item.start;
+
+        if (!visible) {
+          x += item.width + spacing;
+          return;
+        }
+
+        const active = elapsed >= item.start && elapsed < item.end;
+        const progress = Math.max(0, Math.min(1, (elapsed - item.start) / 0.22));
+
+        ctx.save();
+
+        if (animation === "word-rise" || animation === "phrase-rise") {
+          ctx.globalAlpha = progress;
+          ctx.translate(0, (1 - progress) * 18);
+        }
+
         ctx.shadowColor = "rgba(0,0,0,0.95)";
         ctx.shadowBlur = 8;
         ctx.shadowOffsetY = 2;
 
-        ctx.fillStyle = item.color;
+        ctx.fillStyle = active ? settings.highlightColor : settings.color;
         ctx.fillText(item.word, x, baseline);
 
-        x += item.width + wordSpacing;
+        ctx.restore();
+        x += item.width + spacing;
       });
     });
 
+    ctx.globalAlpha = 1;
     ctx.shadowColor = "transparent";
     ctx.shadowBlur = 0;
     ctx.shadowOffsetY = 0;
@@ -317,7 +322,7 @@
   function drawScene(ctx, scene, elapsed, image, width, height, timings) {
     ctx.clearRect(0, 0, width, height);
 
-    const duration = Math.max(0.1, Number(scene.duration) || 3);
+    const duration = durationOf(scene);
     const progress = Math.max(0, Math.min(1, elapsed / duration));
 
     let scale = 1;
@@ -327,16 +332,13 @@
       case "slow-zoom":
         scale = 1 + progress * 0.18;
         break;
-
       case "zoom-out":
         scale = 1.18 - progress * 0.18;
         break;
-
       case "pan-left":
         scale = 1.15;
         offsetX = progress * -width * 0.06;
         break;
-
       case "pan-right":
         scale = 1.15;
         offsetX = progress * width * 0.06;
@@ -367,20 +369,12 @@
     canvas.width = width;
     canvas.height = height;
 
-    const ctx = canvas.getContext("2d", {
-      alpha: false
-    });
+    const ctx = canvas.getContext("2d", { alpha: false });
 
-    if (!ctx) {
-      throw new Error("Could not create the video canvas.");
-    }
+    if (!ctx) throw new Error("Could not create the video canvas.");
 
-    const images = await Promise.all(
-      scenes.map(scene => loadImage(scene.imageData))
-    );
-
+    const images = await Promise.all(scenes.map(scene => loadImage(scene.imageData)));
     const timings = scenes.map(getWordTimings);
-
     const stream = canvas.captureStream(fps);
 
     let audioContext = null;
@@ -389,55 +383,47 @@
     let voiceURL = null;
     let musicURL = null;
     let recorder = null;
+    let animationFrame = null;
 
     try {
       if (options.voiceFile || options.musicFile) {
-        const AudioContextClass =
-          window.AudioContext || window.webkitAudioContext;
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
 
         if (!AudioContextClass) {
           throw new Error("Audio export is not supported in this browser.");
         }
 
         audioContext = new AudioContextClass();
-
         const destination = audioContext.createMediaStreamDestination();
 
         if (options.voiceFile) {
           voiceURL = URL.createObjectURL(options.voiceFile);
-          voiceElement = new Audio(voiceURL);
+          voiceElement = new window.Audio(voiceURL);
           voiceElement.preload = "auto";
 
-          const voiceSource =
-            audioContext.createMediaElementSource(voiceElement);
+          const source = audioContext.createMediaElementSource(voiceElement);
+          const gain = audioContext.createGain();
+          gain.gain.value = Math.max(0, Math.min(1, Number(options.voiceVolume ?? 1)));
 
-          const voiceGain = audioContext.createGain();
-          voiceGain.gain.value = 1;
-
-          voiceSource.connect(voiceGain);
-          voiceGain.connect(destination);
+          source.connect(gain);
+          gain.connect(destination);
         }
 
         if (options.musicFile) {
           musicURL = URL.createObjectURL(options.musicFile);
-          musicElement = new Audio(musicURL);
+          musicElement = new window.Audio(musicURL);
           musicElement.preload = "auto";
           musicElement.loop = true;
 
-          const musicSource =
-            audioContext.createMediaElementSource(musicElement);
+          const source = audioContext.createMediaElementSource(musicElement);
+          const gain = audioContext.createGain();
+          gain.gain.value = Math.max(0, Math.min(1, Number(options.musicVolume ?? 0.25)));
 
-          const musicGain = audioContext.createGain();
-          musicGain.gain.value = 0.25;
-
-          musicSource.connect(musicGain);
-          musicGain.connect(destination);
+          source.connect(gain);
+          gain.connect(destination);
         }
 
-        destination.stream.getAudioTracks().forEach(track => {
-          stream.addTrack(track);
-        });
-
+        destination.stream.getAudioTracks().forEach(track => stream.addTrack(track));
         await audioContext.resume();
       }
 
@@ -449,12 +435,10 @@
         "video/webm"
       ];
 
-      const mimeType = mimeTypes.find(type =>
-        MediaRecorder.isTypeSupported(type)
-      );
+      const mimeType = mimeTypes.find(type => MediaRecorder.isTypeSupported(type));
 
       if (!mimeType) {
-        throw new Error("This browser does not support a compatible video format.");
+        throw new Error("No compatible video format is supported.");
       }
 
       const chunks = [];
@@ -466,9 +450,7 @@
 
       const completed = new Promise((resolve, reject) => {
         recorder.ondataavailable = event => {
-          if (event.data && event.data.size) {
-            chunks.push(event.data);
-          }
+          if (event.data?.size) chunks.push(event.data);
         };
 
         recorder.onerror = event => {
@@ -479,100 +461,76 @@
           const blob = new Blob(chunks, { type: mimeType });
 
           if (!blob.size) {
-            reject(new Error("The exported video is empty."));
-            return;
+            reject(new Error("Exported video is empty."));
+          } else {
+            resolve(blob);
           }
-
-          resolve(blob);
         };
       });
 
-      if (voiceElement) {
-        voiceElement.currentTime = 0;
-      }
-
-      if (musicElement) {
-        musicElement.currentTime = 0;
-      }
+      if (voiceElement) voiceElement.currentTime = 0;
+      if (musicElement) musicElement.currentTime = 0;
 
       const audioPromises = [];
-
       if (voiceElement) audioPromises.push(voiceElement.play());
       if (musicElement) audioPromises.push(musicElement.play());
 
       await Promise.all(audioPromises);
 
       let startTime = null;
-      let animationFrame = null;
 
       function renderFrame(timestamp) {
         if (startTime === null) startTime = timestamp;
 
-        const elapsed = Math.min(
-          duration,
-          (timestamp - startTime) / 1000
-        );
-
+        const elapsed = Math.min(duration, (timestamp - startTime) / 1000);
         const current = getSceneAtTime(scenes, elapsed);
+        const index = scenes.indexOf(current.scene);
 
         drawScene(
           ctx,
           current.scene,
           current.elapsed,
-          images[scenes.indexOf(current.scene)],
+          images[index],
           width,
           height,
-          timings[scenes.indexOf(current.scene)]
+          timings[index]
         );
 
         if (elapsed >= duration) {
-          if (recorder.state !== "inactive") {
-            recorder.stop();
-          }
+          if (recorder.state !== "inactive") recorder.stop();
           return;
         }
 
         animationFrame = requestAnimationFrame(renderFrame);
       }
 
-      // Draw the first frame before recording starts.
-      drawScene(
-        ctx,
-        scenes[0],
-        0,
-        images[0],
-        width,
-        height,
-        timings[0]
-      );
+      drawScene(ctx, scenes[0], 0, images[0], width, height, timings[0]);
 
       recorder.start(1000);
       animationFrame = requestAnimationFrame(renderFrame);
 
       const blob = await completed;
 
-      if (animationFrame) {
-        cancelAnimationFrame(animationFrame);
-      }
+      if (animationFrame) cancelAnimationFrame(animationFrame);
 
       const isMP4 = mimeType.startsWith("video/mp4");
       const extension = isMP4 ? "mp4" : "webm";
+      const filename = `quiet-type-export.${extension}`;
 
-      downloadBlob(blob, `quiet-type-export.${extension}`);
+      downloadBlob(blob, filename);
 
       return {
-        filename: `quiet-type-export.${extension}`,
+        filename,
         mimeType,
         size: blob.size,
         duration
       };
     } catch (error) {
-      if (recorder && recorder.state !== "inactive") {
-        recorder.stop();
-      }
-
+      if (recorder && recorder.state !== "inactive") recorder.stop();
       throw error;
     } finally {
+      if (animationFrame) cancelAnimationFrame(animationFrame);
+
       if (voiceElement) {
         voiceElement.pause();
         voiceElement.src = "";
@@ -600,6 +558,7 @@
     exportSRT,
     exportProject,
     importProject,
-    exportVideo
+    exportVideo,
+    getWordTimings
   };
 })();
