@@ -77,14 +77,13 @@
   let musicFile = null;
 
   // =========================
-  // NEW CAPTION CONTROLS
+  // EXTRA CAPTION CONTROLS
   // =========================
 
   function createExtraCaptionControls() {
     if (!el.caption) return;
 
-    const existing = $("#qt-extra-caption-controls");
-    if (existing) return;
+    if ($("#qt-extra-caption-controls")) return;
 
     const wrapper = document.createElement("div");
     wrapper.id = "qt-extra-caption-controls";
@@ -115,6 +114,16 @@
       </div>
 
       <div>
+        <label for="qt-important-color"
+          style="display:block;margin-bottom:6px;font-size:13px;">
+          Important Word Color
+        </label>
+        <input id="qt-important-color" type="color"
+          value="#ffd43b"
+          style="width:100%;height:42px;cursor:pointer;">
+      </div>
+
+      <div>
         <label for="qt-letter-spacing"
           style="display:block;margin-bottom:6px;font-size:13px;">
           Letter Spacing
@@ -140,6 +149,7 @@
     el.caption.insertAdjacentElement("afterend", wrapper);
 
     const importantInput = $("#qt-important-word");
+    const importantColorInput = $("#qt-important-color");
     const letterInput = $("#qt-letter-spacing");
     const sizeInput = $("#qt-important-size");
 
@@ -148,6 +158,18 @@
         "importantWord",
         event.target.value.trim()
       );
+    });
+
+    importantColorInput.addEventListener("input", event => {
+      updateCaptionSettingWithoutHistory(
+        "importantWordColor",
+        event.target.value
+      );
+    });
+
+    importantColorInput.addEventListener("change", () => {
+      saveHistory();
+      persist();
     });
 
     letterInput.addEventListener("input", event => {
@@ -262,6 +284,8 @@
       lineSpacing: Number(scene.captionSettings?.lineSpacing ?? 1.4),
       letterSpacing: Number(scene.captionSettings?.letterSpacing ?? 0),
       importantWord: scene.captionSettings?.importantWord || "",
+      importantWordColor:
+        scene.captionSettings?.importantWordColor || "#ffd43b",
       importantWordSize: Number(
         scene.captionSettings?.importantWordSize ?? 1.18
       )
@@ -284,7 +308,6 @@
       scene.captionSettings?.importantWord
     );
 
-    // Important word is introduced at the beginning of the scene.
     return timings.map(item => ({
       ...item,
       start: item.index === importantIndex ? 0 : item.start
@@ -373,6 +396,7 @@
 
   function renderExtraControls(settings) {
     const importantInput = $("#qt-important-word");
+    const importantColorInput = $("#qt-important-color");
     const letterInput = $("#qt-letter-spacing");
     const sizeInput = $("#qt-important-size");
 
@@ -380,14 +404,21 @@
       importantInput.value = settings.importantWord || "";
     }
 
+    if (importantColorInput) {
+      importantColorInput.value =
+        settings.importantWordColor || "#ffd43b";
+    }
+
     if (letterInput) {
       letterInput.value = settings.letterSpacing ?? 0;
+
       $("#qt-letter-spacing-value").textContent =
         `${letterInput.value} px`;
     }
 
     if (sizeInput) {
       sizeInput.value = (settings.importantWordSize || 1.18) * 100;
+
       $("#qt-important-size-value").textContent =
         `${sizeInput.value}%`;
     }
