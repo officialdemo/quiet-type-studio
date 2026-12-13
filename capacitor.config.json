@@ -1,0 +1,6 @@
+{
+  "appId": "com.quiettypestudio.app",
+  "appName": "Quiet Type Studio",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
