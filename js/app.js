@@ -82,6 +82,7 @@
 
   function createExtraCaptionControls() {
     if (!el.caption) return;
+
     if ($("#qt-extra-caption-controls")) return;
 
     const wrapper = document.createElement("div");
@@ -291,8 +292,7 @@
     };
   }
 
-  // IMPORTANT: Preserve the actual timing of every word.
-  // Do not force the Important Word to start at zero.
+  // Important word follows its actual caption timing.
   function getSceneTimings(scene) {
     const supplied = scene.wordTimings || scene.captionTimings;
 
@@ -823,4 +823,159 @@
   }
 
   if (el.musicVolume) {
-    el.musicVolume.addEventList
+    el.musicVolume.addEventListener("input", event => {
+      Audio.setMusicVolume(Number(event.target.value) / 100);
+    });
+  }
+
+  if (el.font) {
+    el.font.addEventListener("change", event => {
+      updateCaptionSetting("fontFamily", event.target.value);
+    });
+  }
+
+  if (el.fontSize) {
+    el.fontSize.addEventListener("change", event => {
+      const value = Math.min(
+        120,
+        Math.max(12, Number(event.target.value) || 42)
+      );
+
+      updateCaptionSetting("fontSize", value);
+    });
+  }
+
+  if (el.fontWeight) {
+    el.fontWeight.addEventListener("change", event => {
+      updateCaptionSetting("fontWeight", Number(event.target.value));
+    });
+  }
+
+  if (el.wordSpacing) {
+    el.wordSpacing.addEventListener("change", event => {
+      updateCaptionSetting("wordSpacing", Number(event.target.value));
+    });
+  }
+
+  if (el.lineSpacing) {
+    el.lineSpacing.addEventListener("change", event => {
+      updateCaptionSetting("lineSpacing", Number(event.target.value));
+    });
+  }
+
+  if (el.highlight) {
+    el.highlight.addEventListener("change", event => {
+      updateCaptionSetting("highlightColor", event.target.value);
+    });
+  }
+
+  $$("[data-panel]").forEach(button => {
+    button.addEventListener("click", () => {
+      $$("[data-panel]").forEach(item => {
+        item.classList.toggle("is-active", item === button);
+      });
+
+      const panel = button.dataset.panel;
+
+      const target =
+        panel === "audio" ? el.voiceFile :
+        panel === "visuals" ? el.image :
+        panel === "captions" ? el.font :
+        el.add;
+
+      if (target) {
+        target.scrollIntoView({
+          behavior: "smooth",
+          block: "center"
+        });
+      }
+    });
+  });
+
+  if (el.exportSrt) {
+    el.exportSrt.addEventListener("click", () => {
+      try {
+        Exporter.exportSRT(state.scenes);
+      } catch (error) {
+        alert(error.message);
+      }
+    });
+  }
+
+  if (el.export) {
+    el.export.addEventListener("click", async () => {
+      if (typeof Exporter.exportVideo !== "function") {
+        alert("Video export engine is unavailable.");
+        return;
+      }
+
+      const voiceVolume = el.voiceVolume
+        ? Number(el.voiceVolume.value) / 100
+        : 1;
+
+      const musicVolume = el.musicVolume
+        ? Number(el.musicVolume.value) / 100
+        : 0.25;
+
+      el.export.disabled = true;
+
+      try {
+        await Exporter.exportVideo({
+          scenes: state.scenes,
+          format: state.format,
+          voiceFile,
+          musicFile,
+          voiceVolume,
+          musicVolume
+        });
+      } catch (error) {
+        alert("Export failed: " + error.message);
+      } finally {
+        el.export.disabled = false;
+      }
+    });
+  }
+
+  if (el.importProject) {
+    el.importProject.addEventListener("change", async event => {
+      try {
+        const project = await Exporter.importProject(
+          event.target.files[0]
+        );
+
+        saveHistory();
+
+        state.scenes = project.scenes;
+        state.selectedId =
+          project.selectedId || project.scenes[0].id;
+        state.format = project.format || "9:16";
+        state.projectTitle =
+          project.projectTitle || "Imported project";
+
+        render();
+      } catch (error) {
+        alert(error.message);
+      }
+
+      event.target.value = "";
+    });
+  }
+
+  // =========================
+  // INITIALIZE
+  // =========================
+
+  createExtraCaptionControls();
+
+  restore();
+
+  if (el.voiceVolume) {
+    Audio.setVoiceVolume(Number(el.voiceVolume.value) / 100);
+  }
+
+  if (el.musicVolume) {
+    Audio.setMusicVolume(Number(el.musicVolume.value) / 100);
+  }
+
+  render();
+})();
