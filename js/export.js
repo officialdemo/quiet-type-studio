@@ -4,6 +4,321 @@
 
   const Captions = window.QuietTypeCaptions;
 
+  // =========================
+  // PERMANENT EXPORT STORAGE
+  // =========================
+
+  const DB_NAME = "quiet-type-studio-exports";
+  const DB_VERSION = 1;
+  const STORE_NAME = "videos";
+
+  function openExportDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        reject(new Error("Browser storage is not supported."));
+        return;
+      }
+
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+      request.onupgradeneeded = () => {
+        const db = request.result;
+
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          const store = db.createObjectStore(STORE_NAME, {
+            keyPath: "id"
+          });
+
+          store.createIndex("createdAt", "createdAt");
+        }
+      };
+
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(
+        request.error || new Error("Could not open export storage.")
+      );
+    });
+  }
+
+  async function saveExport(blob, filename, duration, mimeType) {
+    const db = await openExportDB();
+
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, "readwrite");
+      const store = transaction.objectStore(STORE_NAME);
+
+      const record = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+        filename,
+        blob,
+        size: blob.size,
+        duration,
+        mimeType,
+        createdAt: Date.now()
+      };
+
+      store.add(record);
+
+      transaction.oncomplete = () => {
+        db.close();
+        resolve(record);
+      };
+
+      transaction.onerror = () => {
+        db.close();
+        reject(transaction.error || new Error("Could not save video."));
+      };
+
+      transaction.onabort = () => {
+        db.close();
+        reject(transaction.error || new Error("Video storage was interrupted."));
+      };
+    });
+  }
+
+  async function listSavedExports() {
+    const db = await openExportDB();
+
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, "readonly");
+      const request = transaction.objectStore(STORE_NAME).getAll();
+
+      request.onsuccess = () => {
+        const records = request.result || [];
+        records.sort((a, b) => b.createdAt - a.createdAt);
+        resolve(records);
+      };
+
+      request.onerror = () => reject(request.error);
+
+      transaction.oncomplete = () => db.close();
+      transaction.onerror = () => db.close();
+    });
+  }
+
+  async function getSavedExport(id) {
+    const db = await openExportDB();
+
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, "readonly");
+      const request = transaction.objectStore(STORE_NAME).get(id);
+
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+
+      transaction.oncomplete = () => db.close();
+      transaction.onerror = () => db.close();
+    });
+  }
+
+  async function deleteSavedExport(id) {
+    const db = await openExportDB();
+
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, "readwrite");
+      transaction.objectStore(STORE_NAME).delete(id);
+
+      transaction.oncomplete = () => {
+        db.close();
+        resolve(true);
+      };
+
+      transaction.onerror = () => {
+        db.close();
+        reject(transaction.error);
+      };
+    });
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes) return "0 B";
+
+    const units = ["B", "KB", "MB", "GB"];
+    const index = Math.min(
+      Math.floor(Math.log(bytes) / Math.log(1024)),
+      units.length - 1
+    );
+
+    return `${(bytes / Math.pow(1024, index)).toFixed(index ? 2 : 0)} ${units[index]}`;
+  }
+
+  function formatDate(timestamp) {
+    return new Date(timestamp).toLocaleString();
+  }
+
+  function downloadSavedBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  // =========================
+  // MY EXPORTS PANEL
+  // =========================
+
+  function createStoragePanel() {
+    let panel = document.getElementById("quiet-type-my-exports");
+
+    if (panel) return panel;
+
+    const inspector = document.querySelector(".inspector");
+
+    if (!inspector) return null;
+
+    panel = document.createElement("section");
+    panel.id = "quiet-type-my-exports";
+
+    panel.style.cssText = `
+      margin-top: 24px;
+      padding: 16px;
+      border: 1px solid var(--border-color, #333);
+      border-radius: 12px;
+      background: var(--panel-bg, #171717);
+      color: var(--text-color, #fff);
+    `;
+
+    panel.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <h3 style="margin:0;font-size:16px;">My Exports</h3>
+        <button type="button" id="qt-refresh-exports"
+          style="padding:7px 11px;cursor:pointer;">Refresh</button>
+      </div>
+
+      <p id="qt-storage-usage" style="font-size:12px;opacity:.7;margin:10px 0;">
+        Loading storage...
+      </p>
+
+      <div id="qt-export-list">
+        <p style="font-size:13px;opacity:.7;">Loading saved videos...</p>
+      </div>
+
+      <p style="font-size:11px;opacity:.6;margin:12px 0 0;">
+        Videos stay saved in this browser until you delete them or clear
+        browser site data. Download important videos as backups.
+      </p>
+    `;
+
+    inspector.appendChild(panel);
+
+    panel.querySelector("#qt-refresh-exports").addEventListener(
+      "click",
+      refreshStoragePanel
+    );
+
+    return panel;
+  }
+
+  async function refreshStoragePanel() {
+    const panel = createStoragePanel();
+    if (!panel) return;
+
+    const list = panel.querySelector("#qt-export-list");
+    const usage = panel.querySelector("#qt-storage-usage");
+
+    list.textContent = "Loading saved videos...";
+
+    try {
+      const records = await listSavedExports();
+
+      const totalSize = records.reduce(
+        (total, item) => total + (item.size || 0),
+        0
+      );
+
+      usage.textContent =
+        `${records.length} saved video(s) · ${formatBytes(totalSize)} used`;
+
+      list.replaceChildren();
+
+      if (!records.length) {
+        const empty = document.createElement("p");
+        empty.textContent = "No saved exports yet.";
+        empty.style.cssText = "font-size:13px;opacity:.7;";
+        list.appendChild(empty);
+        return;
+      }
+
+      records.forEach(record => {
+        const item = document.createElement("div");
+
+        item.style.cssText = `
+          padding:12px 0;
+          border-top:1px solid var(--border-color, #333);
+        `;
+
+        const title = document.createElement("div");
+        title.textContent = record.filename || "Exported video";
+        title.style.cssText =
+          "font-size:13px;font-weight:600;overflow-wrap:anywhere;";
+
+        const details = document.createElement("div");
+        details.textContent =
+          `${formatBytes(record.size)} · ${formatDate(record.createdAt)}`;
+        details.style.cssText =
+          "font-size:11px;opacity:.65;margin:5px 0 10px;";
+
+        const actions = document.createElement("div");
+        actions.style.cssText = "display:flex;gap:8px;";
+
+        const downloadButton = document.createElement("button");
+        downloadButton.type = "button";
+        downloadButton.textContent = "Download";
+        downloadButton.style.cssText =
+          "padding:7px 12px;cursor:pointer;";
+
+        downloadButton.addEventListener("click", async () => {
+          try {
+            const saved = await getSavedExport(record.id);
+
+            if (!saved || !saved.blob) {
+              throw new Error("Saved video could not be found.");
+            }
+
+            downloadSavedBlob(saved.blob, saved.filename);
+          } catch (error) {
+            alert(error.message || "Download failed.");
+          }
+        });
+
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.textContent = "Delete";
+        deleteButton.style.cssText =
+          "padding:7px 12px;cursor:pointer;";
+
+        deleteButton.addEventListener("click", async () => {
+          if (!confirm(`Delete ${record.filename}?`)) return;
+
+          try {
+            await deleteSavedExport(record.id);
+            await refreshStoragePanel();
+          } catch (error) {
+            alert(error.message || "Could not delete video.");
+          }
+        });
+
+        actions.append(downloadButton, deleteButton);
+        item.append(title, details, actions);
+        list.appendChild(item);
+      });
+
+    } catch (error) {
+      usage.textContent = "Storage unavailable.";
+      list.textContent = error.message || "Could not load saved videos.";
+    }
+  }
+
+  // =========================
+  // SRT / PROJECT UTILITIES
+  // =========================
+
   function formatSRTTime(seconds) {
     const ms = Math.max(0, Math.round(seconds * 1000));
     const hours = Math.floor(ms / 3600000);
@@ -31,10 +346,10 @@
         const timings = getWordTimings(scene);
 
         if (timings.length) {
-          timings.forEach(timing => {
-            const words = caption.match(/\S+/g) || [];
-            const word = words[timing.index];
+          const words = caption.match(/\S+/g) || [];
 
+          timings.forEach(timing => {
+            const word = words[timing.index];
             if (!word) return;
 
             output += `${index++}\n`;
@@ -349,6 +664,10 @@
     drawCaption(ctx, scene, elapsed, width, height, timings);
   }
 
+  // =========================
+  // VIDEO EXPORT
+  // =========================
+
   async function exportVideo(options = {}) {
     const scenes = options.scenes;
 
@@ -517,17 +836,41 @@
       const extension = isMP4 ? "mp4" : "webm";
       const filename = `quiet-type-export.${extension}`;
 
+      // Save inside browser storage before downloading.
+      let storageSaved = false;
+      let storageError = null;
+
+      try {
+        await saveExport(blob, filename, duration, mimeType);
+        storageSaved = true;
+        await refreshStoragePanel();
+      } catch (error) {
+        storageError = error.message || "Could not save video in browser storage.";
+      }
+
+      // Normal download still happens if storage saving fails.
       downloadBlob(blob, filename);
+
+      if (!storageSaved) {
+        alert(
+          "Video was exported and downloaded, but browser storage could not save a copy.\n\n" +
+          storageError
+        );
+      }
 
       return {
         filename,
         mimeType,
         size: blob.size,
-        duration
+        duration,
+        storageSaved,
+        storageError
       };
+
     } catch (error) {
       if (recorder && recorder.state !== "inactive") recorder.stop();
       throw error;
+
     } finally {
       if (animationFrame) cancelAnimationFrame(animationFrame);
 
@@ -552,6 +895,10 @@
     }
   }
 
+  // =========================
+  // INITIALIZE
+  // =========================
+
   window.QuietTypeExport = {
     formatSRTTime,
     createSRT,
@@ -559,6 +906,16 @@
     exportProject,
     importProject,
     exportVideo,
-    getWordTimings
+    getWordTimings,
+    listSavedExports,
+    deleteSavedExport,
+    refreshStoragePanel
   };
+
+  // Create the panel when the page is ready.
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", refreshStoragePanel);
+  } else {
+    refreshStoragePanel();
+  }
 })();
