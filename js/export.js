@@ -28,7 +28,6 @@
           const store = db.createObjectStore(STORE_NAME, {
             keyPath: "id"
           });
-
           store.createIndex("createdAt", "createdAt");
         }
       };
@@ -90,7 +89,6 @@
       };
 
       request.onerror = () => reject(request.error);
-
       transaction.oncomplete = () => db.close();
       transaction.onerror = () => db.close();
     });
@@ -146,6 +144,50 @@
     return new Date(timestamp).toLocaleString();
   }
 
+  // =========================
+  // STORAGE PERSISTENCE
+  // =========================
+
+  async function getStorageInfo() {
+    if (!navigator.storage || !navigator.storage.estimate) {
+      return {
+        usage: null,
+        quota: null,
+        persistent: false
+      };
+    }
+
+    try {
+      const estimate = await navigator.storage.estimate();
+      const persistent = navigator.storage.persisted
+        ? await navigator.storage.persisted()
+        : false;
+
+      return {
+        usage: estimate.usage || 0,
+        quota: estimate.quota || 0,
+        persistent
+      };
+    } catch {
+      return {
+        usage: null,
+        quota: null,
+        persistent: false
+      };
+    }
+  }
+
+  async function requestPersistentStorage() {
+    if (!navigator.storage || !navigator.storage.persist) return false;
+
+    try {
+      if (await navigator.storage.persisted()) return true;
+      return await navigator.storage.persist();
+    } catch {
+      return false;
+    }
+  }
+
   function downloadSavedBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -169,7 +211,6 @@
     if (panel) return panel;
 
     const inspector = document.querySelector(".inspector");
-
     if (!inspector) return null;
 
     panel = document.createElement("section");
@@ -225,15 +266,26 @@
     list.textContent = "Loading saved videos...";
 
     try {
-      const records = await listSavedExports();
+      const [records, storageInfo] = await Promise.all([
+        listSavedExports(),
+        getStorageInfo()
+      ]);
 
       const totalSize = records.reduce(
         (total, item) => total + (item.size || 0),
         0
       );
 
+      const quotaText = storageInfo.quota
+        ? ` · Browser: ${formatBytes(storageInfo.usage)} / ${formatBytes(storageInfo.quota)}`
+        : "";
+
+      const persistenceText = storageInfo.persistent
+        ? " · Persistent storage enabled"
+        : " · Persistent storage not guaranteed";
+
       usage.textContent =
-        `${records.length} saved video(s) · ${formatBytes(totalSize)} used`;
+        `${records.length} saved video(s) · ${formatBytes(totalSize)} saved${quotaText}${persistenceText}`;
 
       list.replaceChildren();
 
@@ -679,243 +731,4 @@
       throw new Error("Video recording is not supported in this browser.");
     }
 
-    const width = options.format === "16:9" ? 1920 : 1080;
-    const height = options.format === "16:9" ? 1080 : 1920;
-    const fps = 30;
-    const duration = getDuration(scenes);
-
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-
-    const ctx = canvas.getContext("2d", { alpha: false });
-
-    if (!ctx) throw new Error("Could not create the video canvas.");
-
-    const images = await Promise.all(scenes.map(scene => loadImage(scene.imageData)));
-    const timings = scenes.map(getWordTimings);
-    const stream = canvas.captureStream(fps);
-
-    let audioContext = null;
-    let voiceElement = null;
-    let musicElement = null;
-    let voiceURL = null;
-    let musicURL = null;
-    let recorder = null;
-    let animationFrame = null;
-
-    try {
-      if (options.voiceFile || options.musicFile) {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-
-        if (!AudioContextClass) {
-          throw new Error("Audio export is not supported in this browser.");
-        }
-
-        audioContext = new AudioContextClass();
-        const destination = audioContext.createMediaStreamDestination();
-
-        if (options.voiceFile) {
-          voiceURL = URL.createObjectURL(options.voiceFile);
-          voiceElement = new window.Audio(voiceURL);
-          voiceElement.preload = "auto";
-
-          const source = audioContext.createMediaElementSource(voiceElement);
-          const gain = audioContext.createGain();
-          gain.gain.value = Math.max(0, Math.min(1, Number(options.voiceVolume ?? 1)));
-
-          source.connect(gain);
-          gain.connect(destination);
-        }
-
-        if (options.musicFile) {
-          musicURL = URL.createObjectURL(options.musicFile);
-          musicElement = new window.Audio(musicURL);
-          musicElement.preload = "auto";
-          musicElement.loop = true;
-
-          const source = audioContext.createMediaElementSource(musicElement);
-          const gain = audioContext.createGain();
-          gain.gain.value = Math.max(0, Math.min(1, Number(options.musicVolume ?? 0.25)));
-
-          source.connect(gain);
-          gain.connect(destination);
-        }
-
-        destination.stream.getAudioTracks().forEach(track => stream.addTrack(track));
-        await audioContext.resume();
-      }
-
-      const mimeTypes = [
-        "video/mp4;codecs=avc1.42E01E",
-        "video/mp4",
-        "video/webm;codecs=vp9,opus",
-        "video/webm;codecs=vp8,opus",
-        "video/webm"
-      ];
-
-      const mimeType = mimeTypes.find(type => MediaRecorder.isTypeSupported(type));
-
-      if (!mimeType) {
-        throw new Error("No compatible video format is supported.");
-      }
-
-      const chunks = [];
-
-      recorder = new MediaRecorder(stream, {
-        mimeType,
-        videoBitsPerSecond: 8000000
-      });
-
-      const completed = new Promise((resolve, reject) => {
-        recorder.ondataavailable = event => {
-          if (event.data?.size) chunks.push(event.data);
-        };
-
-        recorder.onerror = event => {
-          reject(event.error || new Error("Video recording failed."));
-        };
-
-        recorder.onstop = () => {
-          const blob = new Blob(chunks, { type: mimeType });
-
-          if (!blob.size) {
-            reject(new Error("Exported video is empty."));
-          } else {
-            resolve(blob);
-          }
-        };
-      });
-
-      if (voiceElement) voiceElement.currentTime = 0;
-      if (musicElement) musicElement.currentTime = 0;
-
-      const audioPromises = [];
-      if (voiceElement) audioPromises.push(voiceElement.play());
-      if (musicElement) audioPromises.push(musicElement.play());
-
-      await Promise.all(audioPromises);
-
-      let startTime = null;
-
-      function renderFrame(timestamp) {
-        if (startTime === null) startTime = timestamp;
-
-        const elapsed = Math.min(duration, (timestamp - startTime) / 1000);
-        const current = getSceneAtTime(scenes, elapsed);
-        const index = scenes.indexOf(current.scene);
-
-        drawScene(
-          ctx,
-          current.scene,
-          current.elapsed,
-          images[index],
-          width,
-          height,
-          timings[index]
-        );
-
-        if (elapsed >= duration) {
-          if (recorder.state !== "inactive") recorder.stop();
-          return;
-        }
-
-        animationFrame = requestAnimationFrame(renderFrame);
-      }
-
-      drawScene(ctx, scenes[0], 0, images[0], width, height, timings[0]);
-
-      recorder.start(1000);
-      animationFrame = requestAnimationFrame(renderFrame);
-
-      const blob = await completed;
-
-      if (animationFrame) cancelAnimationFrame(animationFrame);
-
-      const isMP4 = mimeType.startsWith("video/mp4");
-      const extension = isMP4 ? "mp4" : "webm";
-      const filename = `quiet-type-export.${extension}`;
-
-      // Save inside browser storage before downloading.
-      let storageSaved = false;
-      let storageError = null;
-
-      try {
-        await saveExport(blob, filename, duration, mimeType);
-        storageSaved = true;
-        await refreshStoragePanel();
-      } catch (error) {
-        storageError = error.message || "Could not save video in browser storage.";
-      }
-
-      // Normal download still happens if storage saving fails.
-      downloadBlob(blob, filename);
-
-      if (!storageSaved) {
-        alert(
-          "Video was exported and downloaded, but browser storage could not save a copy.\n\n" +
-          storageError
-        );
-      }
-
-      return {
-        filename,
-        mimeType,
-        size: blob.size,
-        duration,
-        storageSaved,
-        storageError
-      };
-
-    } catch (error) {
-      if (recorder && recorder.state !== "inactive") recorder.stop();
-      throw error;
-
-    } finally {
-      if (animationFrame) cancelAnimationFrame(animationFrame);
-
-      if (voiceElement) {
-        voiceElement.pause();
-        voiceElement.src = "";
-      }
-
-      if (musicElement) {
-        musicElement.pause();
-        musicElement.src = "";
-      }
-
-      if (voiceURL) URL.revokeObjectURL(voiceURL);
-      if (musicURL) URL.revokeObjectURL(musicURL);
-
-      if (audioContext && audioContext.state !== "closed") {
-        await audioContext.close();
-      }
-
-      stream.getTracks().forEach(track => track.stop());
-    }
-  }
-
-  // =========================
-  // INITIALIZE
-  // =========================
-
-  window.QuietTypeExport = {
-    formatSRTTime,
-    createSRT,
-    exportSRT,
-    exportProject,
-    importProject,
-    exportVideo,
-    getWordTimings,
-    listSavedExports,
-    deleteSavedExport,
-    refreshStoragePanel
-  };
-
-  // Create the panel when the page is ready.
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", refreshStoragePanel);
-  } else {
-    refreshStoragePanel();
-  }
-})();
+ 
