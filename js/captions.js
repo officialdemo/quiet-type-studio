@@ -36,8 +36,7 @@
 
   function getAlignment(value) {
     return ["left", "center", "right"].includes(value)
-      ? value
-      : "center";
+      ? value : "center";
   }
 
   function getNumber(value, fallback, min, max) {
@@ -57,16 +56,14 @@
       wordSpacing: getNumber(settings.wordSpacing, 12, 0, 100),
       letterSpacing: getNumber(settings.letterSpacing, 0, -5, 30),
       importantWordSize: getNumber(
-        settings.importantWordSize,
-        1.18,
-        1,
-        2
+        settings.importantWordSize, 1.18, 1, 2
       )
     };
   }
 
   function getImportantWordIndex(words, importantWord) {
-    const target = String(importantWord || "").trim().toLocaleLowerCase();
+    const target = String(importantWord || "")
+      .trim().toLocaleLowerCase();
 
     if (!target) return -1;
 
@@ -111,8 +108,7 @@
     const layout = getLayoutSettings(settings);
     const alignment = getAlignment(settings.alignment);
     const importantIndex = getImportantWordIndex(
-      words,
-      settings.importantWord
+      words, settings.importantWord
     );
 
     container.dataset.animation = settings.animation || "word-rise";
@@ -145,8 +141,7 @@
       span.classList.toggle("caption-important-word", important);
 
       span.style.fontSize = important
-        ? `${layout.importantWordSize}em`
-        : "1em";
+        ? `${layout.importantWordSize}em` : "1em";
 
       span.style.letterSpacing = `${layout.letterSpacing}px`;
 
@@ -160,6 +155,124 @@
     applyPosition(container, settings.position);
   }
 
+  function getTimingStart(timings, index) {
+    const timing = timings?.find(item => Number(item.index) === index);
+
+    if (!timing) return Infinity;
+
+    const start = Number(timing.start);
+    return Number.isFinite(start) ? start : Infinity;
+  }
+
+  function getPhraseStart(timings, index) {
+    const phraseStartIndex = Math.floor(index / 3) * 3;
+    return getTimingStart(timings, phraseStartIndex);
+  }
+
+  function playRevealAnimation(word, animation, important) {
+    if (!word) return;
+
+    word.getAnimations().forEach(item => item.cancel());
+
+    word.style.animation = "none";
+    word.style.opacity = "1";
+    word.style.visibility = "visible";
+
+    if (animation === "static" || animation === "none") {
+      word.style.transform = "none";
+      word.style.clipPath = "none";
+      return;
+    }
+
+    if (important) {
+      word.animate([
+        {
+          opacity: 0,
+          clipPath: "inset(0 100% 0 0)",
+          transform: "translateX(-13px) scale(.94)",
+          filter: "blur(2px)"
+        },
+        {
+          opacity: 1,
+          clipPath: "inset(0 0 0 0)",
+          transform: "translateX(3px) scale(1.1)",
+          filter: "blur(0)"
+        },
+        {
+          opacity: 1,
+          clipPath: "inset(0 0 0 0)",
+          transform: "translateX(0) scale(1)",
+          filter: "blur(0)"
+        }
+      ], {
+        duration: 800,
+        easing: "cubic-bezier(.16,1,.3,1)",
+        fill: "both"
+      });
+
+      return;
+    }
+
+    if (animation === "typewriter") {
+      word.animate([
+        {
+          opacity: 0,
+          clipPath: "inset(0 100% 0 0)",
+          transform: "translateX(-5px)"
+        },
+        {
+          opacity: 1,
+          clipPath: "inset(0 0 0 0)",
+          transform: "translateX(0)"
+        }
+      ], {
+        duration: Math.max(350, word.textContent.length * 65),
+        easing: "steps(" + Math.max(4, word.textContent.length) + ", end)",
+        fill: "both"
+      });
+
+      return;
+    }
+
+    if (animation === "phrase-rise") {
+      word.animate([
+        {
+          opacity: 0,
+          transform: "translateY(24px)",
+          filter: "blur(4px)"
+        },
+        {
+          opacity: 1,
+          transform: "translateY(0)",
+          filter: "blur(0)"
+        }
+      ], {
+        duration: 650,
+        easing: "cubic-bezier(.16,1,.3,1)",
+        fill: "both"
+      });
+
+      return;
+    }
+
+    word.animate([
+      {
+        opacity: 0,
+        transform: "translateY(15px)",
+        filter: "blur(3px)"
+      },
+      {
+        opacity: 1,
+        transform: "translateY(0)",
+        filter: "blur(0)"
+      }
+    ], {
+      duration: 480,
+      easing: "cubic-bezier(.16,1,.3,1)",
+      fill: "both"
+    });
+  }
+
   function revealWords(container, timings, elapsed, options = {}) {
     if (!container) return;
 
@@ -169,11 +282,9 @@
     const animation = settings.animation || "word-rise";
 
     words.forEach((word, index) => {
-      const timing = timings?.find(item => item.index === index);
-
-      const start = timing
-        ? Number(timing.start)
-        : Infinity;
+      const start = animation === "phrase-rise"
+        ? getPhraseStart(timings, index)
+        : getTimingStart(timings, index);
 
       const visible =
         animation === "static" ||
@@ -185,21 +296,18 @@
       if (visible && !wasRevealed) {
         word.dataset.revealed = "true";
 
-        word.classList.remove(
-          "is-hidden",
-          "is-revealed",
-          "caption-important-enter"
-        );
-
-        void word.offsetWidth;
-
+        word.classList.remove("is-hidden");
         word.classList.add("is-revealed");
 
-        if (word.dataset.important === "true") {
-          word.classList.add("caption-important-enter");
-        }
+        playRevealAnimation(
+          word,
+          animation,
+          word.dataset.important === "true"
+        );
       } else if (!visible && wasRevealed) {
         word.dataset.revealed = "false";
+
+        word.getAnimations().forEach(item => item.cancel());
 
         word.classList.remove(
           "is-revealed",
@@ -207,14 +315,12 @@
         );
 
         word.classList.add("is-hidden");
-      }
 
-      if (!visible) {
+        word.style.animation = "";
         word.style.opacity = "0";
         word.style.visibility = "hidden";
-      } else {
-        word.style.opacity = "";
-        word.style.visibility = "";
+        word.style.transform = "";
+        word.style.clipPath = "";
       }
     });
   }
@@ -245,6 +351,8 @@
     container.querySelectorAll(".caption-word").forEach(word => {
       word.dataset.revealed = "false";
 
+      word.getAnimations().forEach(item => item.cancel());
+
       word.classList.remove(
         "is-highlighted",
         "is-revealed",
@@ -253,9 +361,12 @@
 
       word.classList.add("is-hidden");
 
+      word.style.animation = "";
       word.style.color = "";
       word.style.opacity = "0";
       word.style.visibility = "hidden";
+      word.style.transform = "";
+      word.style.clipPath = "";
     });
   }
 
@@ -267,8 +378,7 @@
     const safeDuration = Math.max(0.1, Number(duration) || 3);
 
     const totalWeight = words.reduce(
-      (sum, word) => sum + Math.max(1, word.length),
-      0
+      (sum, word) => sum + Math.max(1, word.length), 0
     );
 
     let cursor = 0;
@@ -295,7 +405,8 @@
 
     return items
       .map((item, index) => ({
-        index,
+        index: Number.isFinite(Number(item.index))
+          ? Number(item.index) : index,
         word: String(item.word || item.text || "").trim(),
         start: Number(item.start),
         end: Number(item.end),
@@ -308,8 +419,7 @@
         item.start >= 0 &&
         item.end > item.start
       )
-      .sort((a, b) => a.start - b.start)
-      .map((item, index) => ({ ...item, index }));
+      .sort((a, b) => a.index - b.index);
   }
 
   function getActiveWord(timings, time) {
@@ -317,23 +427,9 @@
 
     const position = Math.max(0, Number(time) || 0);
 
-    let low = 0;
-    let high = timings.length - 1;
-
-    while (low <= high) {
-      const mid = Math.floor((low + high) / 2);
-      const item = timings[mid];
-
-      if (position < item.start) {
-        high = mid - 1;
-      } else if (position >= item.end) {
-        low = mid + 1;
-      } else {
-        return item;
-      }
-    }
-
-    return null;
+    return timings.find(item =>
+      position >= item.start && position < item.end
+    ) || null;
   }
 
   function parseTimestamp(value) {
@@ -365,13 +461,11 @@
     const cues = [];
 
     for (const block of blocks) {
-      const lines = block
-        .split("\n")
+      const lines = block.split("\n")
         .map(line => line.trim())
         .filter(Boolean);
 
       const timeIndex = lines.findIndex(line => line.includes("-->"));
-
       if (timeIndex === -1) continue;
 
       const timeParts = lines[timeIndex].split("-->");
@@ -380,8 +474,7 @@
       const start = parseTimestamp(timeParts[0].trim().split(/\s+/)[0]);
       const end = parseTimestamp(timeParts[1].trim().split(/\s+/)[0]);
 
-      const text = lines
-        .slice(timeIndex + 1)
+      const text = lines.slice(timeIndex + 1)
         .join(" ")
         .replace(/<[^>]*>/g, "")
         .replace(/&amp;/g, "&")
@@ -420,8 +513,7 @@
     );
 
     const safePosition = ["top", "center", "bottom"].includes(position)
-      ? position
-      : "bottom";
+      ? position : "bottom";
 
     container.classList.add(`caption-${safePosition}`);
   }
@@ -451,8 +543,7 @@
       word.style.letterSpacing = `${layout.letterSpacing}px`;
       word.style.fontSize =
         word.dataset.important === "true"
-          ? `${layout.importantWordSize}em`
-          : "1em";
+          ? `${layout.importantWordSize}em` : "1em";
 
       word.style.color = word.dataset.important === "true"
         ? (settings.importantWordColor || DEFAULTS.importantWordColor)
