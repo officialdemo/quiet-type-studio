@@ -1,4 +1,3 @@
-
 name: Build Android APK
 
 on:
@@ -22,7 +21,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -35,12 +33,16 @@ jobs:
 
       - name: Prepare web files
         run: |
+          rm -rf www
           mkdir -p www
           cp index.html www/
-          cp -R css js www/
+          [ -d css ] && cp -R css www/ || true
+          [ -d js ] && cp -R js www/ || true
+          [ -d assets ] && cp -R assets www/ || true
 
       - name: Add Android platform
-        run: npx cap add android
+        run: |
+          [ -d android ] || npx cap add android
 
       - name: Sync Android
         run: npx cap sync android
