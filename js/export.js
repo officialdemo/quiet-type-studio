@@ -44,6 +44,7 @@
 
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE_NAME, "readwrite");
+
       const record = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
         filename,
@@ -127,11 +128,13 @@
 
   function formatBytes(bytes) {
     if (!bytes) return "0 B";
+
     const units = ["B", "KB", "MB", "GB"];
     const index = Math.min(
       Math.floor(Math.log(bytes) / Math.log(1024)),
       units.length - 1
     );
+
     return `${(bytes / Math.pow(1024, index)).toFixed(index ? 2 : 0)} ${units[index]}`;
   }
 
@@ -146,6 +149,7 @@
 
     try {
       const estimate = await navigator.storage.estimate();
+
       const persistent = navigator.storage.persisted
         ? await navigator.storage.persisted()
         : false;
@@ -177,6 +181,7 @@
 
     link.href = url;
     link.download = filename;
+
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -271,18 +276,23 @@
 
       records.forEach(record => {
         const item = document.createElement("div");
+
         item.style.cssText =
           "padding:12px 0;border-top:1px solid var(--border-color,#333);";
 
         const title = document.createElement("div");
         title.textContent = record.filename || "Exported video";
+
         title.style.cssText =
           "font-size:13px;font-weight:600;overflow-wrap:anywhere;";
 
         const details = document.createElement("div");
+
         details.textContent =
           `${formatBytes(record.size)} · ${formatDate(record.createdAt)}`;
-        details.style.cssText = "font-size:11px;opacity:.65;margin:5px 0 10px;";
+
+        details.style.cssText =
+          "font-size:11px;opacity:.65;margin:5px 0 10px;";
 
         const actions = document.createElement("div");
         actions.style.cssText = "display:flex;gap:8px;";
@@ -294,7 +304,11 @@
         download.addEventListener("click", async () => {
           try {
             const saved = await getSavedExport(record.id);
-            if (!saved?.blob) throw new Error("Saved video not found.");
+
+            if (!saved?.blob) {
+              throw new Error("Saved video not found.");
+            }
+
             downloadSavedBlob(saved.blob, saved.filename);
           } catch (error) {
             alert(error.message);
@@ -332,6 +346,7 @@
 
   function formatSRTTime(seconds) {
     const ms = Math.max(0, Math.round(seconds * 1000));
+
     const hours = Math.floor(ms / 3600000);
     const minutes = Math.floor((ms % 3600000) / 60000);
     const secs = Math.floor((ms % 60000) / 1000);
@@ -402,6 +417,7 @@
 
     link.href = url;
     link.download = filename;
+
     document.body.append(link);
     link.click();
     link.remove();
@@ -410,16 +426,26 @@
   }
 
   function downloadFile(content, filename, mimeType) {
-    downloadBlob(new Blob([content], { type: mimeType }), filename);
+    downloadBlob(
+      new Blob([content], { type: mimeType }),
+      filename
+    );
   }
 
   function exportSRT(scenes, filename = "captions.srt") {
     const content = createSRT(scenes);
-    if (!content) throw new Error("There are no captions to export.");
+
+    if (!content) {
+      throw new Error("There are no captions to export.");
+    }
+
     downloadFile(content, filename, "text/plain;charset=utf-8");
   }
 
-  function exportProject(project, filename = "quiet-type-project.json") {
+  function exportProject(
+    project,
+    filename = "quiet-type-project.json"
+  ) {
     downloadFile(
       JSON.stringify(project, null, 2),
       filename,
@@ -440,7 +466,11 @@
         try {
           const project = JSON.parse(reader.result);
 
-          if (!project || !Array.isArray(project.scenes) || !project.scenes.length) {
+          if (
+            !project ||
+            !Array.isArray(project.scenes) ||
+            !project.scenes.length
+          ) {
             throw new Error("Invalid project file.");
           }
 
@@ -450,13 +480,19 @@
         }
       };
 
-      reader.onerror = () => reject(new Error("Could not read project file."));
+      reader.onerror = () => {
+        reject(new Error("Could not read project file."));
+      };
+
       reader.readAsText(file);
     });
   }
 
   function getDuration(scenes) {
-    return scenes.reduce((total, scene) => total + durationOf(scene), 0);
+    return scenes.reduce(
+      (total, scene) => total + durationOf(scene),
+      0
+    );
   }
 
   function getSceneAtTime(scenes, time) {
@@ -466,7 +502,11 @@
       const duration = durationOf(scene);
 
       if (time < cursor + duration) {
-        return { scene, start: cursor, elapsed: time - cursor };
+        return {
+          scene,
+          start: cursor,
+          elapsed: time - cursor
+        };
       }
 
       cursor += duration;
@@ -486,8 +526,10 @@
       if (!source) return resolve(null);
 
       const image = new Image();
+
       image.onload = () => resolve(image);
       image.onerror = () => resolve(null);
+
       image.src = source;
     });
   }
@@ -499,7 +541,11 @@
       return;
     }
 
-    const ratio = Math.max(width / image.width, height / image.height) * scale;
+    const ratio = Math.max(
+      width / image.width,
+      height / image.height
+    ) * scale;
+
     const drawWidth = image.width * ratio;
     const drawHeight = image.height * ratio;
 
@@ -518,7 +564,10 @@
 
   function measureSpaced(ctx, text, spacing) {
     const chars = [...text];
-    if (!spacing) return ctx.measureText(text).width;
+
+    if (!spacing) {
+      return ctx.measureText(text).width;
+    }
 
     return chars.reduce(
       (sum, char) => sum + ctx.measureText(char).width,
@@ -550,6 +599,7 @@
       fontWeight: 700,
       color: "#ffffff",
       highlightColor: "#ffd43b",
+      importantWordColor: "#ffd43b",
       position: "bottom",
       alignment: "center",
       wordSpacing: 12,
@@ -567,8 +617,14 @@
 
     const fontFamily = settings.fontFamily || "Arial";
     const fontWeight = settings.fontWeight || 700;
-    const wordSpacing = Math.max(0, Number(settings.wordSpacing) || 0);
+
+    const wordSpacing = Math.max(
+      0,
+      Number(settings.wordSpacing) || 0
+    );
+
     const letterSpacing = Number(settings.letterSpacing) || 0;
+
     const lineHeight = baseSize * Math.max(
       0.8,
       Math.min(3, Number(settings.lineSpacing) || 1.4)
@@ -576,6 +632,7 @@
 
     const maxWidth = width * 0.88;
     const animation = scene.animation || "word-rise";
+
     const importantIndex = Captions.getImportantWordIndex(
       words,
       settings.importantWord
@@ -592,7 +649,10 @@
 
     const items = words.map((word, index) => {
       const important = index === importantIndex;
-      const size = important ? baseSize * importantScale : baseSize;
+
+      const size = important
+        ? baseSize * importantScale
+        : baseSize;
 
       ctx.font = `${fontWeight} ${size}px ${fontFamily}`;
 
@@ -625,14 +685,16 @@
       }
 
       line.push(item);
-      lineWidth += item.width + (line.length > 1 ? wordSpacing : 0);
+
+      lineWidth += item.width +
+        (line.length > 1 ? wordSpacing : 0);
     });
 
     if (line.length) lines.push(line);
 
     const totalHeight = lines.length * lineHeight;
 
-    let firstY = settings.position === "top"
+    const firstY = settings.position === "top"
       ? height * 0.12
       : settings.position === "center"
         ? (height - totalHeight) / 2 + lineHeight / 2
@@ -653,7 +715,8 @@
       const baseline = firstY + lineIndex * lineHeight;
 
       currentLine.forEach(item => {
-        const visible = animation === "static" ||
+        const visible =
+          animation === "static" ||
           animation === "none" ||
           elapsed >= item.start;
 
@@ -662,11 +725,8 @@
           return;
         }
 
-        const active = elapsed >= item.start && elapsed < item.end;
-        const progress = Math.max(
-          0,
-          Math.min(1, (elapsed - item.start) / 0.22)
-        );
+        const active =
+          elapsed >= item.start && elapsed < item.end;
 
         ctx.save();
 
@@ -675,22 +735,34 @@
         ctx.textAlign = "left";
 
         if (item.important) {
-          const specialProgress = Math.max(
+          // Important word: typewriter reveal + pan from right.
+          const rawProgress = Math.max(
             0,
-            Math.min(1, elapsed / 0.48)
+            Math.min(1, elapsed / 0.8)
           );
 
-          ctx.globalAlpha = specialProgress;
+          const progress = 1 - Math.pow(1 - rawProgress, 3);
+
+          ctx.globalAlpha = progress;
           ctx.shadowColor = "rgba(0,0,0,0.95)";
           ctx.shadowBlur = 10;
           ctx.shadowOffsetY = 2;
-          ctx.fillStyle = settings.highlightColor;
 
-          const shift = (1 - specialProgress) * -16;
-          const revealWidth = item.width * specialProgress;
+          ctx.fillStyle =
+            settings.importantWordColor ||
+            settings.highlightColor ||
+            "#ffd43b";
+
+          const shift = (1 - progress) * -18;
+          const revealWidth = item.width * progress;
 
           ctx.beginPath();
-          ctx.rect(x + shift, baseline - item.size, revealWidth, item.size * 2);
+          ctx.rect(
+            x + shift,
+            baseline - item.size,
+            revealWidth,
+            item.size * 2
+          );
           ctx.clip();
 
           fillSpaced(
@@ -701,7 +773,18 @@
             letterSpacing
           );
         } else {
-          if (animation === "word-rise" || animation === "phrase-rise") {
+          // Normal words: smooth slide-up + fade-in.
+          if (
+            animation === "word-rise" ||
+            animation === "phrase-rise"
+          ) {
+            const rawProgress = Math.max(
+              0,
+              Math.min(1, (elapsed - item.start) / 0.48)
+            );
+
+            const progress = 1 - Math.pow(1 - rawProgress, 3);
+
             ctx.globalAlpha = progress;
             ctx.translate(0, (1 - progress) * 18);
           }
@@ -709,14 +792,22 @@
           ctx.shadowColor = "rgba(0,0,0,0.95)";
           ctx.shadowBlur = 8;
           ctx.shadowOffsetY = 2;
+
           ctx.fillStyle = active
             ? settings.highlightColor
             : settings.color;
 
-          fillSpaced(ctx, item.word, x, baseline, letterSpacing);
+          fillSpaced(
+            ctx,
+            item.word,
+            x,
+            baseline,
+            letterSpacing
+          );
         }
 
         ctx.restore();
+
         x += item.width + wordSpacing;
       });
     });
@@ -731,7 +822,10 @@
     ctx.clearRect(0, 0, width, height);
 
     const duration = durationOf(scene);
-    const progress = Math.max(0, Math.min(1, elapsed / duration));
+    const progress = Math.max(
+      0,
+      Math.min(1, elapsed / duration)
+    );
 
     let scale = 1;
     let offsetX = 0;
@@ -740,13 +834,16 @@
       case "slow-zoom":
         scale = 1 + progress * 0.18;
         break;
+
       case "zoom-out":
         scale = 1.18 - progress * 0.18;
         break;
+
       case "pan-left":
         scale = 1.15;
         offsetX = progress * -width * 0.06;
         break;
+
       case "pan-right":
         scale = 1.15;
         offsetX = progress * width * 0.06;
@@ -754,7 +851,15 @@
     }
 
     drawCover(ctx, image, width, height, scale, offsetX);
-    drawCaption(ctx, scene, elapsed, width, height, timings);
+
+    drawCaption(
+      ctx,
+      scene,
+      elapsed,
+      width,
+      height,
+      timings
+    );
   }
 
   // =========================
@@ -779,12 +884,16 @@
       throw new Error("Add at least one scene before exporting.");
     }
 
-    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
+    if (
+      !window.MediaRecorder ||
+      !HTMLCanvasElement.prototype.captureStream
+    ) {
       throw new Error("Video recording is not supported in this browser.");
     }
 
     const width = options.format === "16:9" ? 1920 : 1080;
     const height = options.format === "16:9" ? 1080 : 1920;
+
     const fps = 30;
     const duration = getDuration(scenes);
 
@@ -794,9 +903,12 @@
 
     const ctx = canvas.getContext("2d", { alpha: false });
 
-    if (!ctx) throw new Error("Could not create export canvas.");
+    if (!ctx) {
+      throw new Error("Could not create export canvas.");
+    }
 
     const canvasStream = canvas.captureStream(fps);
+
     let audioContext = null;
     let audioDestination = null;
     let voiceSource = null;
@@ -817,7 +929,8 @@
         audioContext = new AudioContextClass();
         await audioContext.resume();
 
-        audioDestination = audioContext.createMediaStreamDestination();
+        audioDestination =
+          audioContext.createMediaStreamDestination();
 
         if (options.voiceFile) {
           const voiceBuffer = await decodeAudioFile(
@@ -829,6 +942,7 @@
           voiceGain = audioContext.createGain();
 
           voiceSource.buffer = voiceBuffer;
+
           voiceGain.gain.value = Math.max(
             0,
             Math.min(1, Number(options.voiceVolume ?? 1))
@@ -849,6 +963,7 @@
 
           musicSource.buffer = musicBuffer;
           musicSource.loop = true;
+
           musicGain.gain.value = Math.max(
             0,
             Math.min(1, Number(options.musicVolume ?? 0.25))
@@ -863,7 +978,9 @@
       const tracks = [videoTrack];
 
       if (audioDestination) {
-        tracks.push(...audioDestination.stream.getAudioTracks());
+        tracks.push(
+          ...audioDestination.stream.getAudioTracks()
+        );
       }
 
       mixedStream = new MediaStream(tracks);
@@ -906,7 +1023,9 @@
         };
 
         recorder.onerror = event => {
-          reject(event.error || new Error("Video recording failed."));
+          reject(
+            event.error || new Error("Video recording failed.")
+          );
         };
       });
 
@@ -926,7 +1045,9 @@
         timings[0]
       );
 
-      await new Promise(resolve => requestAnimationFrame(resolve));
+      await new Promise(resolve =>
+        requestAnimationFrame(resolve)
+      );
 
       recorder.start(1000);
 
@@ -940,7 +1061,9 @@
         let stopped = false;
 
         const cleanup = () => {
-          if (frameId) cancelAnimationFrame(frameId);
+          if (frameId) {
+            cancelAnimationFrame(frameId);
+          }
         };
 
         const renderFrame = now => {
@@ -952,7 +1075,6 @@
           );
 
           const current = getSceneAtTime(scenes, elapsed);
-
           const index = scenes.indexOf(current.scene);
 
           drawScene(
@@ -989,13 +1111,10 @@
 
       const blob = await recordingFinished;
 
-      const filename =
-        `quiet-type-${Date.now()}.webm`;
+      const filename = `quiet-type-${Date.now()}.webm`;
 
-      // Save a permanent browser copy before download.
       await saveExport(blob, filename, duration, mimeType);
 
-      // Download is a separate copy; saved copy remains in My Exports.
       downloadBlob(blob, filename);
 
       await refreshStoragePanel();
