@@ -1,0 +1,13 @@
+{
+  "name": "quiet-type-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Quiet Type Studio Android App",
+  "dependencies": {
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/android": "^8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.1"
+  }
+}
