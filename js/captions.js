@@ -9,6 +9,7 @@
     fontWeight: 700,
     color: "#ffffff",
     highlightColor: "#ffd43b",
+    importantWordColor: "#ffd43b",
     position: "bottom",
     alignment: "center",
     wordSpacing: 12,
@@ -41,9 +42,7 @@
 
   function getNumber(value, fallback, min, max) {
     const number = Number(value);
-
     if (!Number.isFinite(number)) return fallback;
-
     return Math.min(max, Math.max(min, number));
   }
 
@@ -150,7 +149,10 @@
         : "1em";
 
       span.style.letterSpacing = `${layout.letterSpacing}px`;
-      span.style.color = settings.color || DEFAULTS.color;
+
+      span.style.color = important
+        ? (settings.importantWordColor || DEFAULTS.importantWordColor)
+        : (settings.color || DEFAULTS.color);
 
       span.dataset.important = important ? "true" : "false";
     });
@@ -158,14 +160,12 @@
     applyPosition(container, settings.position);
   }
 
-  // Reveals words according to their individual voice timings.
   function revealWords(container, timings, elapsed, options = {}) {
     if (!container) return;
 
     const words = container.querySelectorAll(".caption-word");
     const position = Math.max(0, Number(elapsed) || 0);
     const settings = { ...DEFAULTS, ...options };
-
     const animation = settings.animation || "word-rise";
 
     words.forEach((word, index) => {
@@ -184,18 +184,28 @@
 
       if (visible && !wasRevealed) {
         word.dataset.revealed = "true";
+
+        word.classList.remove(
+          "is-hidden",
+          "is-revealed",
+          "caption-important-enter"
+        );
+
+        void word.offsetWidth;
+
         word.classList.add("is-revealed");
-        word.classList.remove("is-hidden");
 
         if (word.dataset.important === "true") {
           word.classList.add("caption-important-enter");
         }
       } else if (!visible && wasRevealed) {
         word.dataset.revealed = "false";
+
         word.classList.remove(
           "is-revealed",
           "caption-important-enter"
         );
+
         word.classList.add("is-hidden");
       }
 
@@ -203,14 +213,12 @@
         word.style.opacity = "0";
         word.style.visibility = "hidden";
       } else {
-        word.style.opacity = "1";
-        word.style.visibility = "visible";
+        word.style.opacity = "";
+        word.style.visibility = "";
       }
     });
   }
 
-  // Backward-compatible function used by the existing app.js.
-  // Reveals words up to the currently active word without generic highlighting.
   function highlightWord(container, wordIndex) {
     if (!container) return;
 
@@ -228,7 +236,6 @@
       word.style.visibility = visible ? "visible" : "hidden";
 
       word.classList.remove("is-highlighted");
-      word.style.color = "";
     });
   }
 
@@ -279,7 +286,6 @@
       };
 
       cursor += wordDuration;
-
       return timing;
     });
   }
@@ -369,7 +375,6 @@
       if (timeIndex === -1) continue;
 
       const timeParts = lines[timeIndex].split("-->");
-
       if (timeParts.length !== 2) continue;
 
       const start = parseTimestamp(timeParts[0].trim().split(/\s+/)[0]);
@@ -448,6 +453,10 @@
         word.dataset.important === "true"
           ? `${layout.importantWordSize}em`
           : "1em";
+
+      word.style.color = word.dataset.important === "true"
+        ? (settings.importantWordColor || DEFAULTS.importantWordColor)
+        : (settings.color || DEFAULTS.color);
     });
 
     applyPosition(container, settings.position);
