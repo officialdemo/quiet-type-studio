@@ -164,11 +164,6 @@
     return Number.isFinite(start) ? start : Infinity;
   }
 
-  function getPhraseStart(timings, index) {
-    const phraseStartIndex = Math.floor(index / 3) * 3;
-    return getTimingStart(timings, phraseStartIndex);
-  }
-
   function playRevealAnimation(word, animation, important) {
     if (!word) return;
 
@@ -282,9 +277,8 @@
     const animation = settings.animation || "word-rise";
 
     words.forEach((word, index) => {
-      const start = animation === "phrase-rise"
-        ? getPhraseStart(timings, index)
-        : getTimingStart(timings, index);
+      // Every word uses its own assigned reveal time.
+      const start = getTimingStart(timings, index);
 
       const visible =
         animation === "static" ||
