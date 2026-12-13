@@ -76,6 +76,111 @@
   let voiceFile = null;
   let musicFile = null;
 
+  // =========================
+  // NEW CAPTION CONTROLS
+  // =========================
+
+  function createExtraCaptionControls() {
+    if (!el.caption) return;
+
+    const existing = $("#qt-extra-caption-controls");
+    if (existing) return;
+
+    const wrapper = document.createElement("div");
+    wrapper.id = "qt-extra-caption-controls";
+
+    wrapper.style.cssText = `
+      display:grid;
+      gap:12px;
+      margin-top:14px;
+      padding:14px;
+      border:1px solid var(--border-color,#333);
+      border-radius:10px;
+    `;
+
+    wrapper.innerHTML = `
+      <div>
+        <label for="qt-important-word"
+          style="display:block;margin-bottom:6px;font-size:13px;">
+          Important Word
+        </label>
+        <input id="qt-important-word" type="text"
+          placeholder="Example: CHANGE"
+          autocomplete="off"
+          style="width:100%;box-sizing:border-box;padding:10px;">
+        <small style="opacity:.65;">
+          Enter a word already present in your caption.
+          It appears with the special opening animation.
+        </small>
+      </div>
+
+      <div>
+        <label for="qt-letter-spacing"
+          style="display:block;margin-bottom:6px;font-size:13px;">
+          Letter Spacing
+          <span id="qt-letter-spacing-value">0 px</span>
+        </label>
+        <input id="qt-letter-spacing" type="range"
+          min="-2" max="12" step="0.5" value="0"
+          style="width:100%;">
+      </div>
+
+      <div>
+        <label for="qt-important-size"
+          style="display:block;margin-bottom:6px;font-size:13px;">
+          Important Word Size
+          <span id="qt-important-size-value">118%</span>
+        </label>
+        <input id="qt-important-size" type="range"
+          min="100" max="180" step="1" value="118"
+          style="width:100%;">
+      </div>
+    `;
+
+    el.caption.insertAdjacentElement("afterend", wrapper);
+
+    const importantInput = $("#qt-important-word");
+    const letterInput = $("#qt-letter-spacing");
+    const sizeInput = $("#qt-important-size");
+
+    importantInput.addEventListener("change", event => {
+      updateCaptionSetting(
+        "importantWord",
+        event.target.value.trim()
+      );
+    });
+
+    letterInput.addEventListener("input", event => {
+      $("#qt-letter-spacing-value").textContent =
+        `${event.target.value} px`;
+
+      updateCaptionSettingWithoutHistory(
+        "letterSpacing",
+        Number(event.target.value)
+      );
+    });
+
+    letterInput.addEventListener("change", () => {
+      saveHistory();
+      persist();
+    });
+
+    sizeInput.addEventListener("input", event => {
+      $("#qt-important-size-value").textContent =
+        `${event.target.value}%`;
+
+      updateCaptionSettingWithoutHistory(
+        "importantWordSize",
+        Number(event.target.value) / 100
+      );
+    });
+
+    sizeInput.addEventListener("change", () => {
+      saveHistory();
+      persist();
+    });
+  }
+
   function currentScene() {
     return state.scenes.find(
       scene => scene.id === state.selectedId
@@ -154,8 +259,36 @@
       ...(scene.captionSettings || {}),
       animation: scene.animation || "word-rise",
       fontWeight: Number(scene.captionSettings?.fontWeight ?? 700),
-      lineSpacing: Number(scene.captionSettings?.lineSpacing ?? 1.4)
+      lineSpacing: Number(scene.captionSettings?.lineSpacing ?? 1.4),
+      letterSpacing: Number(scene.captionSettings?.letterSpacing ?? 0),
+      importantWord: scene.captionSettings?.importantWord || "",
+      importantWordSize: Number(
+        scene.captionSettings?.importantWordSize ?? 1.18
+      )
     };
+  }
+
+  function getSceneTimings(scene) {
+    const supplied = scene.wordTimings || scene.captionTimings;
+
+    const timings = supplied
+      ? Captions.normalizeWordTimings(supplied)
+      : Captions.estimateWordTimings(
+          scene.caption || "",
+          Number(scene.duration) || 3
+        );
+
+    const words = Captions.tokenize(scene.caption || "");
+    const importantIndex = Captions.getImportantWordIndex(
+      words,
+      scene.captionSettings?.importantWord
+    );
+
+    // Important word is introduced at the beginning of the scene.
+    return timings.map(item => ({
+      ...item,
+      start: item.index === importantIndex ? 0 : item.start
+    }));
   }
 
   function renderCaption(scene, elapsed = 0) {
@@ -167,27 +300,14 @@
       settings
     );
 
-    const suppliedTimings =
-      scene.wordTimings || scene.captionTimings;
+    const timings = getSceneTimings(scene);
 
-    const timings = suppliedTimings
-      ? Captions.normalizeWordTimings(suppliedTimings)
-      : Captions.estimateWordTimings(
-          scene.caption || "",
-          Number(scene.duration) || 3
-        );
-
-    const active = Captions.getActiveWord(timings, elapsed);
-
-    if (active) {
-      Captions.highlightWord(
-        el.previewCaption,
-        active.index,
-        settings.highlightColor || "#ffd43b"
-      );
-    } else {
-      Captions.resetHighlight(el.previewCaption);
-    }
+    Captions.revealWords(
+      el.previewCaption,
+      timings,
+      elapsed,
+      settings
+    );
   }
 
   function renderImage(scene) {
@@ -251,6 +371,28 @@
     }
   }
 
+  function renderExtraControls(settings) {
+    const importantInput = $("#qt-important-word");
+    const letterInput = $("#qt-letter-spacing");
+    const sizeInput = $("#qt-important-size");
+
+    if (importantInput) {
+      importantInput.value = settings.importantWord || "";
+    }
+
+    if (letterInput) {
+      letterInput.value = settings.letterSpacing ?? 0;
+      $("#qt-letter-spacing-value").textContent =
+        `${letterInput.value} px`;
+    }
+
+    if (sizeInput) {
+      sizeInput.value = (settings.importantWordSize || 1.18) * 100;
+      $("#qt-important-size-value").textContent =
+        `${sizeInput.value}%`;
+    }
+  }
+
   function render() {
     const scene = currentScene();
     if (!scene) return;
@@ -264,7 +406,7 @@
 
     el.previewFormat.textContent = state.format;
 
-    $$("#[data-format]".slice(1)).forEach(button => {
+    $$("[data-format]").forEach(button => {
       button.classList.toggle(
         "is-selected",
         button.dataset.format === state.format
@@ -306,6 +448,7 @@
       el.highlight.value = settings.highlightColor || "#ffd43b";
     }
 
+    renderExtraControls(settings);
     renderTracks();
 
     const start = Scenes.getSceneStartTime(
@@ -416,6 +559,17 @@
 
     renderCaption(scene);
     persist();
+  }
+
+  function updateCaptionSettingWithoutHistory(key, value) {
+    const scene = currentScene();
+
+    scene.captionSettings = {
+      ...(scene.captionSettings || {}),
+      [key]: value
+    };
+
+    renderCaption(scene);
   }
 
   function undo() {
@@ -535,6 +689,10 @@
       })
       .catch(error => alert(error.message));
   }
+
+  // =========================
+  // EVENT LISTENERS
+  // =========================
 
   el.add.addEventListener("click", addScene);
   el.undo.addEventListener("click", undo);
@@ -657,7 +815,11 @@
 
   if (el.fontSize) {
     el.fontSize.addEventListener("change", event => {
-      const value = Math.min(120, Math.max(12, Number(event.target.value) || 42));
+      const value = Math.min(
+        120,
+        Math.max(12, Number(event.target.value) || 42)
+      );
+
       updateCaptionSetting("fontSize", value);
     });
   }
@@ -777,6 +939,12 @@
       event.target.value = "";
     });
   }
+
+  // =========================
+  // INITIALIZE
+  // =========================
+
+  createExtraCaptionControls();
 
   restore();
 
