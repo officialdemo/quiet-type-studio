@@ -1,940 +1,263 @@
-
 (() => {
   "use strict";
 
   const Captions = window.QuietTypeCaptions;
-
-  if (!Captions) {
-    console.error("QuietTypeExport: captions module is missing.");
-    return;
-  }
-
-  // =====================================
-  // SAVED EXPORTS - INDEXED DB
-  // =====================================
-
   const DB_NAME = "quiet-type-studio-exports";
-  const DB_VERSION = 1;
-  const STORE_NAME = "videos";
+  const STORE = "videos";
 
-  function openExportDB() {
+  function openDB() {
     return new Promise((resolve, reject) => {
-      if (!window.indexedDB) {
-        reject(new Error("Browser storage is not supported."));
-        return;
-      }
-
-      const request = indexedDB.open(DB_NAME, DB_VERSION);
-
+      const request = indexedDB.open(DB_NAME, 1);
       request.onupgradeneeded = () => {
-        const db = request.result;
-
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          const store = db.createObjectStore(STORE_NAME, {
-            keyPath: "id"
-          });
-          store.createIndex("createdAt", "createdAt");
+        if (!request.result.objectStoreNames.contains(STORE)) {
+          request.result.createObjectStore(STORE, { keyPath: "id" });
         }
       };
-
       request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
+      request.onerror = () => reject(request.error || new Error("Cannot open export storage."));
     });
   }
 
-  async function saveExport(blob, filename, duration, mimeType) {
-    const db = await openExportDB();
-
+  async function saveExport(blob, filename) {
+    const db = await openDB();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-
-      const record = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-        filename,
-        blob,
-        size: blob.size,
-        duration,
-        mimeType,
-        createdAt: Date.now()
-      };
-
-      tx.objectStore(STORE_NAME).add(record);
-
-      tx.oncomplete = () => {
-        db.close();
-        resolve(record);
-      };
-
-      tx.onerror = () => {
-        db.close();
-        reject(tx.error || new Error("Could not save exported video."));
-      };
-
-      tx.onabort = () => {
-        db.close();
-        reject(tx.error || new Error("Video storage was interrupted."));
-      };
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).put({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        filename, blob, size: blob.size, createdAt: Date.now(), type: blob.type
+      });
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error || new Error("Could not save exported video.")); };
+      tx.onabort = () => { db.close(); reject(tx.error || new Error("Export storage was interrupted.")); };
     });
-  }
-
-  async function listSavedExports() {
-    const db = await openExportDB();
-
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readonly");
-      const request = tx.objectStore(STORE_NAME).getAll();
-
-      request.onsuccess = () => {
-        const records = request.result || [];
-        records.sort((a, b) => b.createdAt - a.createdAt);
-        resolve(records);
-      };
-
-      request.onerror = () => reject(request.error);
-      tx.oncomplete = () => db.close();
-      tx.onerror = () => db.close();
-    });
-  }
-
-  async function getSavedExport(id) {
-    const db = await openExportDB();
-
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readonly");
-      const request = tx.objectStore(STORE_NAME).get(id);
-
-      request.onsuccess = () => resolve(request.result || null);
-      request.onerror = () => reject(request.error);
-      tx.oncomplete = () => db.close();
-      tx.onerror = () => db.close();
-    });
-  }
-
-  async function deleteSavedExport(id) {
-    const db = await openExportDB();
-
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      tx.objectStore(STORE_NAME).delete(id);
-
-      tx.oncomplete = () => {
-        db.close();
-        resolve(true);
-      };
-
-      tx.onerror = () => {
-        db.close();
-        reject(tx.error);
-      };
-    });
-  }
-
-  function formatBytes(bytes) {
-    if (!bytes) return "0 B";
-
-    const units = ["B", "KB", "MB", "GB"];
-    const index = Math.min(
-      Math.floor(Math.log(bytes) / Math.log(1024)),
-      units.length - 1
-    );
-
-    return `${(bytes / Math.pow(1024, index)).toFixed(index ? 2 : 0)} ${units[index]}`;
-  }
-
-  function formatDate(timestamp) {
-    return new Date(timestamp).toLocaleString();
-  }
-
-  async function getStorageInfo() {
-    if (!navigator.storage?.estimate) {
-      return { usage: null, quota: null, persistent: false };
-    }
-
-    try {
-      const estimate = await navigator.storage.estimate();
-      const persistent = navigator.storage.persisted
-        ? await navigator.storage.persisted()
-        : false;
-
-      return {
-        usage: estimate.usage || 0,
-        quota: estimate.quota || 0,
-        persistent
-      };
-    } catch {
-      return { usage: null, quota: null, persistent: false };
-    }
-  }
-
-  async function requestPersistentStorage() {
-    if (!navigator.storage?.persist) return false;
-
-    try {
-      if (await navigator.storage.persisted()) return true;
-      return await navigator.storage.persist();
-    } catch {
-      return false;
-    }
   }
 
   function downloadBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
-    setTimeout(() => URL.revokeObjectURL(url), 15000);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
-  // =====================================
-  // MY EXPORTS PANEL
-  // =====================================
-
-  function createStoragePanel() {
-    let panel = document.getElementById("quiet-type-my-exports");
-    if (panel) return panel;
-
-    const inspector = document.querySelector(".inspector");
-    if (!inspector) return null;
-
-    panel = document.createElement("section");
-    panel.id = "quiet-type-my-exports";
-
-    panel.style.cssText = `
-      margin-top:24px;
-      padding:16px;
-      border:1px solid var(--border-color,#333);
-      border-radius:12px;
-      background:var(--panel-bg,#171717);
-      color:var(--text-color,#fff);
-    `;
-
-    panel.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-        <h3 style="margin:0;font-size:16px;">My Exports</h3>
-        <button type="button" id="qt-refresh-exports">Refresh</button>
-      </div>
-      <p id="qt-storage-usage" style="font-size:12px;opacity:.7;">
-        Loading storage...
-      </p>
-      <div id="qt-export-list">Loading saved videos...</div>
-      <p style="font-size:11px;opacity:.6;margin-top:12px;">
-        Videos stay saved in this browser until deleted or browser site data is cleared.
-        Download important videos as backups.
-      </p>
-    `;
-
-    inspector.appendChild(panel);
-
-    panel.querySelector("#qt-refresh-exports").addEventListener(
-      "click",
-      refreshStoragePanel
-    );
-
-    return panel;
-  }
-
-  async function refreshStoragePanel() {
-    const panel = createStoragePanel();
-    if (!panel) return;
-
-    const list = panel.querySelector("#qt-export-list");
-    const usage = panel.querySelector("#qt-storage-usage");
-
-    list.textContent = "Loading saved videos...";
-
-    try {
-      const [records, info] = await Promise.all([
-        listSavedExports(),
-        getStorageInfo()
-      ]);
-
-      const totalSize = records.reduce(
-        (sum, item) => sum + (item.size || 0),
-        0
-      );
-
-      const quotaText = info.quota
-        ? ` · Browser: ${formatBytes(info.usage)} / ${formatBytes(info.quota)}`
-        : "";
-
-      usage.textContent =
-        `${records.length} saved video(s) · ${formatBytes(totalSize)} saved${quotaText}` +
-        (info.persistent
-          ? " · Persistent storage enabled"
-          : " · Persistent storage not guaranteed");
-
-      list.replaceChildren();
-
-      if (!records.length) {
-        list.textContent = "No saved exports yet.";
-        return;
-      }
-
-      records.forEach(record => {
-        const item = document.createElement("div");
-
-        item.style.cssText =
-          "padding:12px 0;border-top:1px solid var(--border-color,#333);";
-
-        const title = document.createElement("div");
-        title.textContent = record.filename || "Exported video";
-        title.style.cssText =
-          "font-size:13px;font-weight:600;overflow-wrap:anywhere;";
-
-        const details = document.createElement("div");
-        details.textContent =
-          `${formatBytes(record.size)} · ${formatDate(record.createdAt)}`;
-        details.style.cssText =
-          "font-size:11px;opacity:.65;margin:5px 0 10px;";
-
-        const actions = document.createElement("div");
-        actions.style.cssText = "display:flex;gap:8px;";
-
-        const download = document.createElement("button");
-        download.type = "button";
-        download.textContent = "Download";
-
-        download.addEventListener("click", async () => {
-          try {
-            const saved = await getSavedExport(record.id);
-
-            if (!saved?.blob) {
-              throw new Error("Saved video not found.");
-            }
-
-            downloadBlob(saved.blob, saved.filename);
-          } catch (error) {
-            alert(error.message);
-          }
-        });
-
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.textContent = "Delete";
-
-        remove.addEventListener("click", async () => {
-          if (!confirm(`Delete ${record.filename}?`)) return;
-
-          try {
-            await deleteSavedExport(record.id);
-            await refreshStoragePanel();
-          } catch (error) {
-            alert(error.message || "Could not delete video.");
-          }
-        });
-
-        actions.append(download, remove);
-        item.append(title, details, actions);
-        list.appendChild(item);
-      });
-    } catch (error) {
-      usage.textContent = "Storage unavailable.";
-      list.textContent = error.message || "Could not load saved videos.";
-    }
-  }
-
-  // =====================================
-  // SRT / PROJECT UTILITIES
-  // =====================================
-
-  function formatSRTTime(seconds) {
+  function timeSRT(seconds) {
     const ms = Math.max(0, Math.round(seconds * 1000));
-
-    const hours = Math.floor(ms / 3600000);
-    const minutes = Math.floor((ms % 3600000) / 60000);
-    const secs = Math.floor((ms % 60000) / 1000);
+    const h = Math.floor(ms / 3600000);
+    const m = Math.floor((ms % 3600000) / 60000);
+    const s = Math.floor((ms % 60000) / 1000);
     const milli = ms % 1000;
-
-    return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")},${String(milli).padStart(3, "0")}`;
-  }
-
-  function durationOf(scene) {
-    return Math.max(0.1, Number(scene.duration) || 3);
-  }
-
-  function getWordTimings(scene) {
-    const supplied = Array.isArray(scene.wordTimings)
-      ? scene.wordTimings
-      : Array.isArray(scene.captionTimings)
-        ? scene.captionTimings
-        : null;
-
-    if (supplied?.length) {
-      return Captions.normalizeWordTimings(supplied);
-    }
-
-    return Captions.estimateWordTimings(
-      scene.caption || "",
-      durationOf(scene)
-    );
-  }
-
-  function createSRT(scenes) {
-    let output = "";
-    let index = 1;
-    let cursor = 0;
-
-    scenes.forEach(scene => {
-      const duration = durationOf(scene);
-      const caption = String(scene.caption || "").trim();
-
-      if (caption) {
-        const words = caption.match(/\S+/g) || [];
-        const timings = getWordTimings(scene);
-
-        if (timings.length) {
-          timings.forEach(timing => {
-            const word = words[timing.index];
-            if (!word) return;
-
-            output += `${index++}\n`;
-            output += `${formatSRTTime(cursor + timing.start)} --> ${formatSRTTime(cursor + timing.end)}\n`;
-            output += `${word}\n\n`;
-          });
-        } else {
-          output += `${index++}\n`;
-          output += `${formatSRTTime(cursor)} --> ${formatSRTTime(cursor + duration)}\n`;
-          output += `${caption}\n\n`;
-        }
-      }
-
-      cursor += duration;
-    });
-
-    return output.trim();
-  }
-
-  function downloadFile(content, filename, mimeType) {
-    downloadBlob(
-      new Blob([content], { type: mimeType }),
-      filename
-    );
+    return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")},${String(milli).padStart(3,"0")}`;
   }
 
   function exportSRT(scenes, filename = "captions.srt") {
-    const content = createSRT(scenes);
-
-    if (!content) {
-      throw new Error("There are no captions to export.");
-    }
-
-    downloadFile(content, filename, "text/plain;charset=utf-8");
+    let cursor = 0;
+    let index = 1;
+    let text = "";
+    (scenes || []).forEach(scene => {
+      const duration = Math.max(.1, Number(scene.duration) || 3);
+      const caption = String(scene.caption || "").trim();
+      if (caption) {
+        const timings = Captions && scene.wordTimings
+          ? Captions.normalizeWordTimings(scene.wordTimings) : [];
+        if (timings.length) {
+          timings.forEach(t => {
+            const word = (caption.match(/\S+/g) || [])[t.index];
+            if (!word) return;
+            text += `${index++}\n${timeSRT(cursor+t.start)} --> ${timeSRT(cursor+t.end)}\n${word}\n\n`;
+          });
+        } else {
+          text += `${index++}\n${timeSRT(cursor)} --> ${timeSRT(cursor+duration)}\n${caption}\n\n`;
+        }
+      }
+      cursor += duration;
+    });
+    if (!text.trim()) throw new Error("There are no captions to export.");
+    downloadBlob(new Blob([text], { type: "text/plain;charset=utf-8" }), filename);
   }
 
   function exportProject(project, filename = "quiet-type-project.json") {
-    downloadFile(
-      JSON.stringify(project, null, 2),
-      filename,
-      "application/json;charset=utf-8"
-    );
+    downloadBlob(new Blob([JSON.stringify(project, null, 2)], { type: "application/json" }), filename);
   }
 
   function importProject(file) {
     return new Promise((resolve, reject) => {
-      if (!file) {
-        reject(new Error("No project file selected."));
-        return;
-      }
-
+      if (!file) return reject(new Error("No project file selected."));
       const reader = new FileReader();
-
       reader.onload = () => {
         try {
           const project = JSON.parse(reader.result);
-
-          if (
-            !project ||
-            !Array.isArray(project.scenes) ||
-            !project.scenes.length
-          ) {
-            throw new Error("Invalid project file.");
-          }
-
+          if (!project || !Array.isArray(project.scenes) || !project.scenes.length) throw new Error("Invalid project file.");
           resolve(project);
-        } catch (error) {
-          reject(error);
-        }
+        } catch (e) { reject(e); }
       };
-
-      reader.onerror = () => {
-        reject(new Error("Could not read project file."));
-      };
-
+      reader.onerror = () => reject(new Error("Could not read project file."));
       reader.readAsText(file);
     });
   }
 
-  // =====================================
-  // VIDEO RENDERING
-  // =====================================
-
-  function getDimensions(format) {
-    return format === "16:9"
-      ? { width: 1920, height: 1080 }
-      : { width: 1080, height: 1920 };
-  }
-
-  function loadImage(source) {
+  function loadImage(src) {
     return new Promise(resolve => {
-      if (!source) return resolve(null);
-
-      const image = new Image();
-
-      image.onload = () => resolve(image);
-      image.onerror = () => resolve(null);
-      image.src = source;
+      if (!src) return resolve(null);
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
     });
   }
 
-  function drawCover(ctx, image, width, height, scale = 1, offsetX = 0) {
-    if (!image) {
-      ctx.fillStyle = "#08080b";
-      ctx.fillRect(0, 0, width, height);
-      return;
-    }
-
-    const ratio = Math.max(
-      width / image.width,
-      height / image.height
-    ) * scale;
-
-    const drawWidth = image.width * ratio;
-    const drawHeight = image.height * ratio;
-
-    ctx.drawImage(
-      image,
-      (width - drawWidth) / 2 + offsetX,
-      (height - drawHeight) / 2,
-      drawWidth,
-      drawHeight
-    );
+  function cover(ctx, img, w, h, scale, motion, progress) {
+    ctx.fillStyle = "#08080b";
+    ctx.fillRect(0, 0, w, h);
+    if (!img) return;
+    const fit = Math.max(w / img.width, h / img.height);
+    let zoom = scale;
+    if (motion === "slow-zoom") zoom *= 1 + .08 * progress;
+    if (motion === "zoom-out") zoom *= 1.08 - .08 * progress;
+    const dw = img.width * fit * zoom;
+    const dh = img.height * fit * zoom;
+    let x = (w-dw)/2;
+    if (motion === "pan-left") x -= w * .08 * progress;
+    if (motion === "pan-right") x += w * .08 * progress;
+    ctx.drawImage(img, x, (h-dh)/2, dw, dh);
   }
 
-  function easeOutCubic(value) {
-    return 1 - Math.pow(1 - value, 3);
-  }
-
-  function measureSpaced(ctx, text, spacing) {
-    const chars = [...text];
-
-    if (!spacing) return ctx.measureText(text).width;
-
-    return chars.reduce(
-      (sum, char) => sum + ctx.measureText(char).width,
-      0
-    ) + spacing * Math.max(0, chars.length - 1);
-  }
-
-  function fillSpaced(ctx, text, x, y, spacing) {
-    if (!spacing) {
-      ctx.fillText(text, x, y);
-      return;
-    }
-
-    let cursor = x;
-
-    for (const char of [...text]) {
-      ctx.fillText(char, cursor, y);
-      cursor += ctx.measureText(char).width + spacing;
-    }
-  }
-
-  function drawCaption(ctx, scene, elapsed, width, height, timings) {
+  function drawCaption(ctx, scene, elapsed, w, h) {
     const words = String(scene.caption || "").match(/\S+/g) || [];
     if (!words.length) return;
-
-    const settings = {
-      fontSize: 42,
-      fontFamily: "'Poppins', sans-serif",
-      fontWeight: 700,
-      color: "#ffffff",
-      highlightColor: "#ffd43b",
-      importantWordColor: "#ffd43b",
-      position: "bottom",
-      alignment: "center",
-      wordSpacing: 12,
-      lineSpacing: 1.4,
-      letterSpacing: 0,
-      importantWord: "",
-      importantWordSize: 1.18,
+    const s = {
+      fontSize: 42, fontFamily: "Poppins, sans-serif", fontWeight: 700,
+      color: "#fff", highlightColor: "#ffd43b", position: "bottom",
+      alignment: "center", wordSpacing: 12, lineSpacing: 1.35,
       ...(scene.captionSettings || {})
     };
-
-    const baseSize = Math.max(
-      12,
-      Math.min(120, Number(settings.fontSize) || 42)
-    );
-
-    const fontFamily = settings.fontFamily || "Arial";
-    const fontWeight = Number(settings.fontWeight) || 700;
-    const wordSpacing = Math.max(0, Number(settings.wordSpacing) || 0);
-    const letterSpacing = Number(settings.letterSpacing) || 0;
-
-    const lineHeight = baseSize * Math.max(
-      0.8,
-      Math.min(3, Number(settings.lineSpacing) || 1.4)
-    );
-
-    const maxWidth = width * 0.88;
-    const animation = scene.animation || "word-rise";
-
-    const importantIndex = Captions.getImportantWordIndex(
-      words,
-      settings.importantWord
-    );
-
-    const importantScale = Math.max(
-      1,
-      Math.min(1.8, Number(settings.importantWordSize) || 1.18)
-    );
-
-    const timingMap = new Map(
-      timings.map(item => [item.index, item])
-    );
-
-    const items = words.map((word, index) => {
-      const important = index === importantIndex;
-      const size = important ? baseSize * importantScale : baseSize;
-
-      ctx.font = `${fontWeight} ${size}px ${fontFamily}`;
-
-      const timing = timingMap.get(index);
-
-      return {
-        word,
-        index,
-        important,
-        size,
-        start: timing?.start ?? 0,
-        end: timing?.end ?? Infinity,
-        width: measureSpaced(ctx, word, letterSpacing)
-      };
-    });
-
+    const timings = Captions && scene.wordTimings
+      ? Captions.normalizeWordTimings(scene.wordTimings)
+      : (Captions ? Captions.estimateWordTimings(scene.caption, Number(scene.duration)||3) : []);
+    const size = Math.max(14, Math.min(110, Number(s.fontSize)||42));
+    const spacing = Math.max(0, Number(s.wordSpacing)||0);
+    const lineH = size * Math.max(1, Number(s.lineSpacing)||1.35);
+    const maxW = w * .88;
+    ctx.textBaseline = "middle";
+    ctx.shadowColor = "rgba(0,0,0,.9)";
+    ctx.shadowBlur = 5;
     const lines = [];
-    let line = [];
-    let lineWidth = 0;
-
-    items.forEach(item => {
-      const nextWidth = line.length
-        ? lineWidth + wordSpacing + item.width
-        : item.width;
-
-      if (nextWidth > maxWidth && line.length) {
-        lines.push(line);
-        line = [];
-        lineWidth = 0;
-      }
-
-      line.push(item);
-      lineWidth += item.width + (line.length > 1 ? wordSpacing : 0);
+    let line = [], lineW = 0;
+    words.forEach((word, i) => {
+      ctx.font = `${s.fontWeight} ${size}px ${s.fontFamily}`;
+      const ww = ctx.measureText(word).width;
+      if (line.length && lineW + spacing + ww > maxW) { lines.push(line); line=[]; lineW=0; }
+      line.push({ word, i, width: ww });
+      lineW += ww + (line.length > 1 ? spacing : 0);
     });
-
     if (line.length) lines.push(line);
-
-    const totalHeight = lines.length * lineHeight;
-
-    const firstY = settings.position === "top"
-      ? height * 0.12
-      : settings.position === "center"
-        ? (height - totalHeight) / 2 + lineHeight / 2
-        : height * 0.88 - totalHeight + lineHeight / 2;
-
-    lines.forEach((currentLine, lineIndex) => {
-      const currentWidth = currentLine.reduce(
-        (sum, item) => sum + item.width,
-        0
-      ) + wordSpacing * (currentLine.length - 1);
-
-      let x = settings.alignment === "left"
-        ? width * 0.06
-        : settings.alignment === "right"
-          ? width * 0.94 - currentWidth
-          : (width - currentWidth) / 2;
-
-      const baseline = firstY + lineIndex * lineHeight;
-
-      currentLine.forEach(item => {
-        const visible =
-          animation === "static" ||
-          animation === "none" ||
-          elapsed >= item.start;
-
-        if (!visible) {
-          x += item.width + wordSpacing;
-          return;
+    const totalH = lines.length * lineH;
+    let y = s.position === "top" ? h*.13 : s.position === "center" ? (h-totalH)/2+lineH/2 : h*.86-totalH+lineH/2;
+    lines.forEach(row => {
+      const rowW = row.reduce((n,item)=>n+item.width,0) + spacing*(row.length-1);
+      let x = s.alignment === "left" ? w*.06 : s.alignment === "right" ? w*.94-rowW : (w-rowW)/2;
+      row.forEach(item => {
+        const t = timings.find(v => v.index === item.i);
+        const start = t ? t.start : 0;
+        if (elapsed >= start) {
+          const active = t && elapsed >= t.start && elapsed < t.end;
+          ctx.font = `${s.fontWeight} ${size}px ${s.fontFamily}`;
+          ctx.fillStyle = active ? (s.highlightColor || "#ffd43b") : (s.color || "#fff");
+          ctx.fillText(item.word, x, y);
         }
-
-        const active =
-          elapsed >= item.start && elapsed < item.end;
-
-        const animated =
-          animation !== "static" && animation !== "none";
-
-        const progress = animated
-          ? easeOutCubic(Math.min(1, Math.max(0, (elapsed - item.start) / 0.48)))
-          : 1;
-
-        ctx.save();
-
-        ctx.font = `${fontWeight} ${item.size}px ${fontFamily}`;
-        ctx.textBaseline = "middle";
-        ctx.textAlign = "left";
-
-        ctx.globalAlpha = progress;
-        ctx.translate(0, animated ? (1 - progress) * 15 : 0);
-
-        ctx.shadowColor = "rgba(0,0,0,0.9)";
-        ctx.shadowBlur = 9;
-        ctx.shadowOffsetY = 3;
-
-        ctx.fillStyle = item.important
-          ? settings.importantWordColor
-          : active
-            ? settings.highlightColor
-            : settings.color;
-
-        fillSpaced(ctx, item.word, x, baseline, letterSpacing);
-
-        ctx.restore();
-
-        x += item.width + wordSpacing;
+        x += item.width + spacing;
       });
+      y += lineH;
     });
+    ctx.shadowBlur = 0;
   }
 
-  function getSceneAtTime(scenes, time) {
-    let cursor = 0;
-
-    for (const scene of scenes) {
-      const duration = durationOf(scene);
-
-      if (time < cursor + duration) {
-        return {
-          scene,
-          start: cursor,
-          elapsed: time - cursor
-        };
-      }
-
-      cursor += duration;
-    }
-
-    const last = scenes[scenes.length - 1];
-
-    return {
-      scene: last,
-      start: cursor - durationOf(last),
-      elapsed: durationOf(last)
-    };
-  }
-
-  function drawFrame(ctx, sceneData, elapsed, width, height) {
-    const { scene, image } = sceneData;
-
-    ctx.clearRect(0, 0, width, height);
-
-    const duration = durationOf(scene);
-    const progress = Math.min(1, Math.max(0, elapsed / duration));
-
-    let scale = 1;
-    let offsetX = 0;
-
-    switch (scene.motion) {
-      case "slow-zoom":
-        scale = 1 + progress * 0.12;
-        break;
-
-      case "zoom-out":
-        scale = 1.12 - progress * 0.12;
-        break;
-
-      case "pan-left":
-        scale = 1.12;
-        offsetX = progress * width * 0.06;
-        break;
-
-      case "pan-right":
-        scale = 1.12;
-        offsetX = -progress * width * 0.06;
-        break;
-    }
-
-    drawCover(ctx, image, width, height, scale, offsetX);
-
-    drawCaption(
-      ctx,
-      scene,
-      elapsed,
-      width,
-      height,
-      getWordTimings(scene)
-    );
-  }
-
-  // =====================================
-  // AUDIO MIXING
-  // =====================================
-
-  async function decodeAudioFile(context, file) {
+  async function decodeAudio(file, audioContext) {
     if (!file) return null;
-
-    const data = await file.arrayBuffer();
-    return context.decodeAudioData(data);
+    const buffer = await file.arrayBuffer();
+    return audioContext.decodeAudioData(buffer.slice(0));
   }
-
-  // =====================================
-  // MAIN VIDEO EXPORT
-  // =====================================
-
   async function exportVideo(options = {}) {
-    const scenes = options.scenes;
+    const {
+      scenes = [],
+      format = "9:16",
+      voiceFile = null,
+      musicFile = null,
+      voiceVolume = 1,
+      musicVolume = .25
+    } = options;
 
-    if (!Array.isArray(scenes) || !scenes.length) {
-      throw new Error("Add at least one scene before exporting.");
-    }
-
-    if (!window.MediaRecorder) {
-      throw new Error("Video recording is not supported by this browser.");
-    }
-
-    if (!HTMLCanvasElement.prototype.captureStream) {
-      throw new Error("Canvas video export is not supported.");
-    }
-
-    const duration = scenes.reduce(
-      (sum, scene) => sum + durationOf(scene),
-      0
-    );
-
-    if (duration <= 0) {
-      throw new Error("Video duration is invalid.");
-    }
-
-    const dimensions = getDimensions(options.format);
-    const width = dimensions.width;
-    const height = dimensions.height;
+    if (!scenes.length) throw new Error("Add at least one scene first.");
+    if (!window.MediaRecorder) throw new Error("This browser does not support video recording.");
 
     const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = format === "16:9" ? 1920 : 1080;
+    canvas.height = format === "16:9" ? 1080 : 1920;
 
-    const ctx = canvas.getContext("2d", {
-      alpha: false
-    });
-
-    if (!ctx) {
-      throw new Error("Could not create video canvas.");
-    }
-
-    const exportButton = document.querySelector("#export-button");
-    const originalText = exportButton?.textContent;
-
-    if (exportButton) exportButton.textContent = "Preparing...";
+    const ctx = canvas.getContext("2d");
+    const stream = canvas.captureStream(30);
 
     let audioContext = null;
-    let canvasStream = null;
-    let combinedStream = null;
     let recorder = null;
-    let animationFrame = null;
+    let chunks = [];
 
     try {
-      await document.fonts.ready;
+      if (voiceFile || musicFile) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) throw new Error("Audio is not supported in this browser.");
 
-      const sceneData = await Promise.all(
-        scenes.map(async scene => ({
-          scene,
-          image: await loadImage(scene.imageData)
-        }))
-      );
+        audioContext = new AudioCtx();
+        await audioContext.resume();
+
+        const destination = audioContext.createMediaStreamDestination();
+
+        if (voiceFile) {
+          const voiceBuffer = await decodeAudio(voiceFile, audioContext);
+          const voiceSource = audioContext.createBufferSource();
+          const voiceGain = audioContext.createGain();
+
+          voiceSource.buffer = voiceBuffer;
+          voiceGain.gain.value = Math.max(0, Number(voiceVolume) || 0);
+          voiceSource.connect(voiceGain);
+          voiceGain.connect(destination);
+          voiceSource.start(0);
+        }
+
+        if (musicFile) {
+          const musicBuffer = await decodeAudio(musicFile, audioContext);
+          const musicSource = audioContext.createBufferSource();
+          const musicGain = audioContext.createGain();
+
+          musicSource.buffer = musicBuffer;
+          musicSource.loop = true;
+          musicGain.gain.value = Math.max(0, Number(musicVolume) || 0);
+          musicSource.connect(musicGain);
+          musicGain.connect(destination);
+          musicSource.start(0);
+        }
+
+        destination.stream.getAudioTracks().forEach(track => stream.addTrack(track));
+      }
 
       const mimeTypes = [
+        "video/mp4;codecs=h264,aac",
         "video/mp4",
         "video/webm;codecs=vp9,opus",
         "video/webm;codecs=vp8,opus",
         "video/webm"
       ];
 
-      const mimeType = mimeTypes.find(type =>
-        MediaRecorder.isTypeSupported(type)
-      );
+      const mimeType = mimeTypes.find(type => MediaRecorder.isTypeSupported(type));
 
-      if (!mimeType) {
-        throw new Error("This browser does not support a compatible video format.");
-      }
+      if (!mimeType) throw new Error("No supported video format found.");
 
-      canvasStream = canvas.captureStream(30);
+      recorder = new MediaRecorder(stream, { mimeType });
 
-      combinedStream = new MediaStream(
-        canvasStream.getVideoTracks()
-      );
-
-      const audioFiles = [
-        {
-          file: options.voiceFile,
-          volume: options.voiceVolume ?? 1
-        },
-        {
-          file: options.musicFile,
-          volume: options.musicVolume ?? 0.25
-        }
-      ].filter(item => item.file);
-
-      let audioBuffers = [];
-
-      if (audioFiles.length) {
-        const AudioContextClass =
-          window.AudioContext || window.webkitAudioContext;
-
-        if (!AudioContextClass) {
-          throw new Error("Audio mixing is not supported by this browser.");
-        }
-
-        audioContext = new AudioContextClass();
-
-        audioBuffers = await Promise.all(
-          audioFiles.map(async item => ({
-            buffer: await decodeAudioFile(audioContext, item.file),
-            volume: Math.max(0, Math.min(1, Number(item.volume) || 0))
-          }))
-        );
-
-        const destination = audioContext.createMediaStreamDestination();
-
-        audioBuffers.forEach(item => {
-          const source = audioContext.createBufferSource();
-          const gain = audioContext.createGain();
-
-          source.buffer = item.buffer;
-          gain.gain.value = item.volume;
-
-          source.connect(gain);
-          gain.connect(destination);
-          source.start(0);
-        });
-
-        destination.stream.getAudioTracks().forEach(track => {
-          combinedStream.addTrack(track);
-        });
-      }
-
-      const chunks = [];
-
-      recorder = new MediaRecorder(combinedStream, {
-        mimeType,
-        videoBitsPerSecond: 8000000
-      });
-
-      const recordingFinished = new Promise((resolve, reject) => {
+      const recording = new Promise((resolve, reject) => {
         recorder.ondataavailable = event => {
-          if (event.data && event.data.size) {
-            chunks.push(event.data);
-          }
+          if (event.data && event.data.size) chunks.push(event.data);
         };
 
         recorder.onerror = event => {
@@ -946,144 +269,66 @@
         };
       });
 
-      const startedAt = performance.now();
+      const images = await Promise.all(
+        scenes.map(scene => loadImage(scene.imageData))
+      );
 
-      drawFrame(ctx, sceneData[0], 0, width, height);
+      recorder.start(250);
 
-      if (audioContext && audioContext.state === "suspended") {
-        await audioContext.resume();
-      }
+      let elapsed = 0;
 
-      recorder.start(1000);
+      for (let i = 0; i < scenes.length; i++) {
+        const scene = scenes[i];
+        const duration = Math.max(.5, Number(scene.duration) || 3);
+        const start = performance.now();
 
-      if (exportButton) exportButton.textContent = "Exporting 0%";
+        while (performance.now() - start < duration * 1000) {
+          const progress = Math.min(1, (performance.now() - start) / (duration * 1000));
 
-      await new Promise((resolve, reject) => {
-        function renderFrame(now) {
-          try {
-            const elapsed = Math.min(
-              duration,
-              (now - startedAt) / 1000
-            );
+          cover(ctx, images[i], canvas.width, canvas.height, 1, scene.motion || "none", progress);
+          drawCaption(ctx, scene, progress * duration, canvas.width, canvas.height);
 
-            const item = getSceneAtTime(scenes, elapsed);
-            const data = sceneData.find(
-              entry => entry.scene.id === item.scene.id
-            );
-
-            drawFrame(
-              ctx,
-              data || sceneData[0],
-              item.elapsed,
-              width,
-              height
-            );
-
-            const percent = Math.min(
-              100,
-              Math.round((elapsed / duration) * 100)
-            );
-
-            if (exportButton) {
-              exportButton.textContent = `Exporting ${percent}%`;
-            }
-
-            if (elapsed >= duration) {
-              recorder.stop();
-              resolve();
-              return;
-            }
-
-            animationFrame = requestAnimationFrame(renderFrame);
-          } catch (error) {
-            reject(error);
-          }
+          await new Promise(resolve => requestAnimationFrame(resolve));
         }
 
-        animationFrame = requestAnimationFrame(renderFrame);
-      });
+        elapsed += duration;
+      }
 
-      const blob = await recordingFinished;
+      recorder.stop();
+
+      const blob = await recording;
 
       if (!blob || !blob.size) {
-        throw new Error("The exported video is empty.");
+        throw new Error("Export created an empty video.");
       }
 
       const extension = mimeType.includes("mp4") ? "mp4" : "webm";
-      const filename =
-        `quiet-type-${new Date().toISOString().replace(/[:.]/g, "-")}.${extension}`;
+      const filename = `quiet-type-${Date.now()}.${extension}`;
 
-      if (exportButton) exportButton.textContent = "Saving video...";
-
-      await saveExport(blob, filename, duration, mimeType);
-      await requestPersistentStorage();
-
+      await saveExport(blob, filename);
       downloadBlob(blob, filename);
-      await refreshStoragePanel();
 
-      alert(
-        `Video exported successfully!\n\nFormat: ${extension.toUpperCase()}\nSize: ${formatBytes(blob.size)}\n\nA saved copy is also available in My Exports.`
-      );
-
-      return {
-        blob,
-        filename,
-        duration,
-        mimeType
-      };
+      return { filename, size: blob.size, type: blob.type };
 
     } catch (error) {
       if (recorder && recorder.state !== "inactive") {
-        try {
-          recorder.stop();
-        } catch {}
+        try { recorder.stop(); } catch (_) {}
       }
-
       throw error;
-
     } finally {
-      if (animationFrame) {
-        cancelAnimationFrame(animationFrame);
-      }
-
-      if (combinedStream) {
-        combinedStream.getTracks().forEach(track => track.stop());
-      } else if (canvasStream) {
-        canvasStream.getTracks().forEach(track => track.stop());
-      }
-
+      stream.getTracks().forEach(track => track.stop());
       if (audioContext && audioContext.state !== "closed") {
-        await audioContext.close().catch(() => {});
-      }
-
-      if (exportButton) {
-        exportButton.textContent = originalText || "Export Video";
+        await audioContext.close();
       }
     }
   }
 
-  // =====================================
-  // INITIALIZE
-  // =====================================
-
   window.QuietTypeExport = {
     exportVideo,
     exportSRT,
-    createSRT,
     exportProject,
     importProject,
-    saveExport,
-    listSavedExports,
-    getSavedExport,
-    deleteSavedExport,
-    getStorageInfo,
-    requestPersistentStorage,
-    refreshStoragePanel
+    saveExport
   };
-
-  document.addEventListener("DOMContentLoaded", () => {
-    createStoragePanel();
-    refreshStoragePanel();
-  });
 
 })();
