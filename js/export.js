@@ -25,7 +25,9 @@
         const db = request.result;
 
         if (!db.objectStoreNames.contains(STORE_NAME)) {
-          const store = db.createObjectStore(STORE_NAME, { keyPath: "id" });
+          const store = db.createObjectStore(STORE_NAME, {
+            keyPath: "id"
+          });
           store.createIndex("createdAt", "createdAt");
         }
       };
@@ -280,12 +282,15 @@
 
         const title = document.createElement("div");
         title.textContent = record.filename || "Exported video";
+
         title.style.cssText =
           "font-size:13px;font-weight:600;overflow-wrap:anywhere;";
 
         const details = document.createElement("div");
+
         details.textContent =
           `${formatBytes(record.size)} · ${formatDate(record.createdAt)}`;
+
         details.style.cssText =
           "font-size:11px;opacity:.65;margin:5px 0 10px;";
 
@@ -437,7 +442,10 @@
     downloadFile(content, filename, "text/plain;charset=utf-8");
   }
 
-  function exportProject(project, filename = "quiet-type-project.json") {
+  function exportProject(
+    project,
+    filename = "quiet-type-project.json"
+  ) {
     downloadFile(
       JSON.stringify(project, null, 2),
       filename,
@@ -518,8 +526,10 @@
       if (!source) return resolve(null);
 
       const image = new Image();
+
       image.onload = () => resolve(image);
       image.onerror = () => resolve(null);
+
       image.src = source;
     });
   }
@@ -555,7 +565,9 @@
   function measureSpaced(ctx, text, spacing) {
     const chars = [...text];
 
-    if (!spacing) return ctx.measureText(text).width;
+    if (!spacing) {
+      return ctx.measureText(text).width;
+    }
 
     return chars.reduce(
       (sum, char) => sum + ctx.measureText(char).width,
@@ -575,10 +587,6 @@
       ctx.fillText(char, cursor, y);
       cursor += ctx.measureText(char).width + spacing;
     }
-  }
-
-  function easeOutCubic(value) {
-    return 1 - Math.pow(1 - value, 3);
   }
 
   function drawCaption(ctx, scene, elapsed, width, height, timings) {
@@ -641,7 +649,10 @@
 
     const items = words.map((word, index) => {
       const important = index === importantIndex;
-      const size = important ? baseSize * importantScale : baseSize;
+
+      const size = important
+        ? baseSize * importantScale
+        : baseSize;
 
       ctx.font = `${fontWeight} ${size}px ${fontFamily}`;
 
@@ -652,11 +663,8 @@
         index,
         important,
         size,
-
-        // Important Word uses its own assigned timing too.
-        start: timing?.start ?? 0,
+        start: important ? 0 : (timing?.start ?? 0),
         end: timing?.end ?? Infinity,
-
         width: measureSpaced(ctx, word, letterSpacing)
       };
     });
@@ -677,7 +685,9 @@
       }
 
       line.push(item);
-      lineWidth += item.width + (line.length > 1 ? wordSpacing : 0);
+
+      lineWidth += item.width +
+        (line.length > 1 ? wordSpacing : 0);
     });
 
     if (line.length) lines.push(line);
@@ -705,8 +715,6 @@
       const baseline = firstY + lineIndex * lineHeight;
 
       currentLine.forEach(item => {
-        // Permanent word-by-word reveal:
-        // once a word reaches its start time, it stays visible.
         const visible =
           animation === "static" ||
           animation === "none" ||
@@ -720,27 +728,20 @@
         const active =
           elapsed >= item.start && elapsed < item.end;
 
-        const animated =
-          animation !== "static" && animation !== "none";
-
-        const wordElapsed = Math.max(0, elapsed - item.start);
-
         ctx.save();
 
         ctx.font = `${fontWeight} ${item.size}px ${fontFamily}`;
         ctx.textBaseline = "middle";
         ctx.textAlign = "left";
 
-        if (item.important && animated) {
-          // IMPORTANT WORD:
-          // Starts only at its assigned timing.
-          // Typewriter reveal + pan from right.
+        if (item.important) {
+          // Important word: typewriter reveal + pan from right.
           const rawProgress = Math.max(
             0,
-            Math.min(1, wordElapsed / 0.8)
+            Math.min(1, elapsed / 0.8)
           );
 
-          const progress = easeOutCubic(rawProgress);
+          const progress = 1 - Math.pow(1 - rawProgress, 3);
 
           ctx.globalAlpha = progress;
           ctx.shadowColor = "rgba(0,0,0,0.95)";
@@ -758,4 +759,415 @@
           ctx.beginPath();
           ctx.rect(
             x + shift,
-            baseline - item.s
+            baseline - item.size,
+            revealWidth,
+            item.size * 2
+          );
+          ctx.clip();
+
+          fillSpaced(
+            ctx,
+            item.word,
+            x + shift,
+            baseline,
+            letterSpacing
+          );
+        } else {
+          // Normal words: smooth slide-up + fade-in.
+          if (
+            animation === "word-rise" ||
+            animation === "phrase-rise"
+          ) {
+            const rawProgress = Math.max(
+              0,
+              Math.min(1, (elapsed - item.start) / 0.48)
+            );
+
+            const progress = 1 - Math.pow(1 - rawProgress, 3);
+
+            ctx.globalAlpha = progress;
+            ctx.translate(0, (1 - progress) * 18);
+          }
+
+          ctx.shadowColor = "rgba(0,0,0,0.95)";
+          ctx.shadowBlur = 8;
+          ctx.shadowOffsetY = 2;
+
+          ctx.fillStyle = active
+            ? settings.highlightColor
+            : settings.color;
+
+          fillSpaced(
+            ctx,
+            item.word,
+            x,
+            baseline,
+            letterSpacing
+          );
+        }
+
+        ctx.restore();
+
+        x += item.width + wordSpacing;
+      });
+    });
+
+    ctx.globalAlpha = 1;
+    ctx.shadowColor = "transparent";
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+  }
+
+  function drawScene(ctx, scene, elapsed, image, width, height, timings) {
+    ctx.clearRect(0, 0, width, height);
+
+    const duration = durationOf(scene);
+    const progress = Math.max(
+      0,
+      Math.min(1, elapsed / duration)
+    );
+
+    let scale = 1;
+    let offsetX = 0;
+
+    switch (scene.motion) {
+      case "slow-zoom":
+        scale = 1 + progress * 0.18;
+        break;
+
+      case "zoom-out":
+        scale = 1.18 - progress * 0.18;
+        break;
+
+      case "pan-left":
+        scale = 1.15;
+        offsetX = progress * -width * 0.06;
+        break;
+
+      case "pan-right":
+        scale = 1.15;
+        offsetX = progress * width * 0.06;
+        break;
+    }
+
+    drawCover(ctx, image, width, height, scale, offsetX);
+
+    drawCaption(
+      ctx,
+      scene,
+      elapsed,
+      width,
+      height,
+      timings
+    );
+  }
+
+  // =========================
+  // AUDIO DECODING / MIXING
+  // =========================
+
+  async function decodeAudioFile(context, file) {
+    if (!file) return null;
+
+    const buffer = await file.arrayBuffer();
+    return context.decodeAudioData(buffer);
+  }
+
+  // =========================
+  // VIDEO EXPORT
+  // =========================
+
+  async function exportVideo(options = {}) {
+    const scenes = options.scenes;
+
+    if (!Array.isArray(scenes) || !scenes.length) {
+      throw new Error("Add at least one scene before exporting.");
+    }
+
+    if (
+      !window.MediaRecorder ||
+      !HTMLCanvasElement.prototype.captureStream
+    ) {
+      throw new Error("Video recording is not supported in this browser.");
+    }
+
+    const width = options.format === "16:9" ? 1920 : 1080;
+    const height = options.format === "16:9" ? 1080 : 1920;
+
+    const fps = 30;
+    const duration = getDuration(scenes);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+
+    const ctx = canvas.getContext("2d", { alpha: false });
+
+    if (!ctx) {
+      throw new Error("Could not create export canvas.");
+    }
+
+    const canvasStream = canvas.captureStream(fps);
+
+    let audioContext = null;
+    let audioDestination = null;
+    let voiceSource = null;
+    let musicSource = null;
+    let voiceGain = null;
+    let musicGain = null;
+    let mixedStream = null;
+
+    try {
+      if (options.voiceFile || options.musicFile) {
+        const AudioContextClass =
+          window.AudioContext || window.webkitAudioContext;
+
+        if (!AudioContextClass) {
+          throw new Error("Audio mixing is not supported in this browser.");
+        }
+
+        audioContext = new AudioContextClass();
+        await audioContext.resume();
+
+        audioDestination =
+          audioContext.createMediaStreamDestination();
+
+        if (options.voiceFile) {
+          const voiceBuffer = await decodeAudioFile(
+            audioContext,
+            options.voiceFile
+          );
+
+          voiceSource = audioContext.createBufferSource();
+          voiceGain = audioContext.createGain();
+
+          voiceSource.buffer = voiceBuffer;
+
+          voiceGain.gain.value = Math.max(
+            0,
+            Math.min(1, Number(options.voiceVolume ?? 1))
+          );
+
+          voiceSource.connect(voiceGain);
+          voiceGain.connect(audioDestination);
+        }
+
+        if (options.musicFile) {
+          const musicBuffer = await decodeAudioFile(
+            audioContext,
+            options.musicFile
+          );
+
+          musicSource = audioContext.createBufferSource();
+          musicGain = audioContext.createGain();
+
+          musicSource.buffer = musicBuffer;
+          musicSource.loop = true;
+
+          musicGain.gain.value = Math.max(
+            0,
+            Math.min(1, Number(options.musicVolume ?? 0.25))
+          );
+
+          musicSource.connect(musicGain);
+          musicGain.connect(audioDestination);
+        }
+      }
+
+      const videoTrack = canvasStream.getVideoTracks()[0];
+      const tracks = [videoTrack];
+
+      if (audioDestination) {
+        tracks.push(
+          ...audioDestination.stream.getAudioTracks()
+        );
+      }
+
+      mixedStream = new MediaStream(tracks);
+
+      const mimeCandidates = [
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
+        "video/webm"
+      ];
+
+      const mimeType = mimeCandidates.find(type =>
+        MediaRecorder.isTypeSupported(type)
+      );
+
+      if (!mimeType) {
+        throw new Error(
+          "This browser cannot export WebM video. Try Chrome."
+        );
+      }
+
+      const recorder = new MediaRecorder(mixedStream, {
+        mimeType,
+        videoBitsPerSecond: 6000000
+      });
+
+      const chunks = [];
+
+      recorder.ondataavailable = event => {
+        if (event.data?.size) chunks.push(event.data);
+      };
+
+      const recordingFinished = new Promise((resolve, reject) => {
+        recorder.onstop = () => {
+          if (!chunks.length) {
+            reject(new Error("No video data was recorded."));
+            return;
+          }
+
+          resolve(new Blob(chunks, { type: mimeType }));
+        };
+
+        recorder.onerror = event => {
+          reject(
+            event.error || new Error("Video recording failed.")
+          );
+        };
+      });
+
+      const images = await Promise.all(
+        scenes.map(scene => loadImage(scene.imageData))
+      );
+
+      const timings = scenes.map(scene => getWordTimings(scene));
+
+      drawScene(
+        ctx,
+        scenes[0],
+        0,
+        images[0],
+        width,
+        height,
+        timings[0]
+      );
+
+      await new Promise(resolve =>
+        requestAnimationFrame(resolve)
+      );
+
+      recorder.start(1000);
+
+      if (voiceSource) voiceSource.start(0);
+      if (musicSource) musicSource.start(0);
+
+      const startedAt = performance.now();
+
+      await new Promise((resolve, reject) => {
+        let frameId = null;
+        let stopped = false;
+
+        const cleanup = () => {
+          if (frameId) {
+            cancelAnimationFrame(frameId);
+          }
+        };
+
+        const renderFrame = now => {
+          if (stopped) return;
+
+          const elapsed = Math.min(
+            duration,
+            (now - startedAt) / 1000
+          );
+
+          const current = getSceneAtTime(scenes, elapsed);
+          const index = scenes.indexOf(current.scene);
+
+          drawScene(
+            ctx,
+            current.scene,
+            current.elapsed,
+            images[index],
+            width,
+            height,
+            timings[index]
+          );
+
+          if (elapsed >= duration) {
+            stopped = true;
+            cleanup();
+
+            setTimeout(() => {
+              try {
+                recorder.stop();
+                resolve();
+              } catch (error) {
+                reject(error);
+              }
+            }, 150);
+
+            return;
+          }
+
+          frameId = requestAnimationFrame(renderFrame);
+        };
+
+        frameId = requestAnimationFrame(renderFrame);
+      });
+
+      const blob = await recordingFinished;
+
+      const filename = `quiet-type-${Date.now()}.webm`;
+
+      await saveExport(blob, filename, duration, mimeType);
+
+      downloadBlob(blob, filename);
+
+      await refreshStoragePanel();
+
+      return {
+        blob,
+        filename,
+        mimeType,
+        duration
+      };
+
+    } finally {
+      try {
+        if (voiceSource) voiceSource.stop();
+      } catch {}
+
+      try {
+        if (musicSource) musicSource.stop();
+      } catch {}
+
+      if (mixedStream) {
+        mixedStream.getTracks().forEach(track => track.stop());
+      } else {
+        canvasStream.getTracks().forEach(track => track.stop());
+      }
+
+      if (audioContext && audioContext.state !== "closed") {
+        await audioContext.close().catch(() => {});
+      }
+    }
+  }
+
+  // =========================
+  // INITIALIZE
+  // =========================
+
+  window.QuietTypeExport = {
+    exportVideo,
+    exportSRT,
+    exportProject,
+    importProject,
+    createSRT,
+    getDuration,
+    getSceneAtTime,
+    saveExport,
+    listSavedExports,
+    getSavedExport,
+    deleteSavedExport,
+    getStorageInfo,
+    requestPersistentStorage,
+    refreshStoragePanel
+  };
+
+  requestPersistentStorage();
+  refreshStoragePanel();
+})();
